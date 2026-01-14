@@ -146,6 +146,9 @@ const Transactions: React.FC = () => {
     total: 0,
     totalPages: 0,
   });
+  
+  // Available page sizes
+  const pageSizes = [20, 50, 100, 200, 500];
 
   // ESC 关闭日志弹窗
   useEffect(() => {
@@ -404,6 +407,11 @@ const Transactions: React.FC = () => {
   // Handle page change
   const handlePageChange = useCallback((newPage: number) => {
     setPagination(prev => ({ ...prev, page: newPage }));
+  }, []);
+  
+  // Handle page size change
+  const handlePageSizeChange = useCallback((newPageSize: number) => {
+    setPagination(prev => ({ ...prev, pageSize: newPageSize, page: 1 }));
   }, []);
 
   // Handle export
@@ -859,6 +867,21 @@ const Transactions: React.FC = () => {
                 >
                   下一页
                 </button>
+                
+                {/* Page Size Selector */}
+                <div className="flex items-center gap-2 ml-4">
+                  <span className="text-sm text-gray-500">每页</span>
+                  <select
+                    value={pagination.pageSize}
+                    onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+                    className="px-2 py-1 text-sm rounded-lg bg-gray-100 border border-gray-200 focus:ring-2 focus:ring-info-blue/20 focus:border-info-blue outline-none"
+                  >
+                    {pageSizes.map(size => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                  <span className="text-sm text-gray-500">条</span>
+                </div>
               </div>
             </div>
           )}
