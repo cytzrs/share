@@ -49,7 +49,7 @@ interface SortConfig {
 interface FilterConfig {
   agentId: string;
   providerId: string;
-  side: '' | 'buy' | 'sell';
+  side: ('buy' | 'sell')[];
   stockCode: string;
   startDate: string;
   endDate: string;
@@ -115,7 +115,7 @@ const Transactions: React.FC = () => {
   const [filters, setFilters] = useState<FilterConfig>({
     agentId: '',
     providerId: '',
-    side: '',
+    side: [],
     stockCode: '',
     startDate: today,
     endDate: today,
@@ -304,8 +304,8 @@ const Transactions: React.FC = () => {
       }
       
       // 按方向筛选
-      if (filters.side) {
-        allTransactions = allTransactions.filter(tx => tx.side === filters.side);
+      if (filters.side.length > 0) {
+        allTransactions = allTransactions.filter(tx => filters.side.includes(tx.side as 'buy' | 'sell'));
       }
       
       // 按渠道筛选
@@ -394,7 +394,7 @@ const Transactions: React.FC = () => {
   }, []);
 
   // Handle filter change
-  const handleFilterChange = useCallback((key: keyof FilterConfig, value: string) => {
+  const handleFilterChange = useCallback((key: keyof FilterConfig, value: string | ('buy' | 'sell')[]) => {
     setFilters(prev => ({ ...prev, [key]: value }));
     if (key !== 'stockCode') {
       setPagination(prev => ({ ...prev, page: 1 }));
@@ -513,15 +513,36 @@ const Transactions: React.FC = () => {
             {/* Side Filter */}
             <div className="flex flex-col gap-1">
               <Label>交易方向</Label>
-              <select
-                value={filters.side}
-                onChange={(e) => handleFilterChange('side', e.target.value)}
-                className="px-4 py-2 rounded-xl bg-gray-100/50 border border-gray-200/40 focus:ring-2 focus:ring-info-blue/20 focus:border-info-blue outline-none transition-all min-w-[120px]"
-              >
-                <option value="">全部</option>
-                <option value="buy">买入</option>
-                <option value="sell">卖出</option>
-              </select>
+              <div className="flex gap-2">
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={filters.side.includes('buy')}
+                    onChange={(e) => {
+                      const newSides = e.target.checked 
+                        ? [...filters.side, 'buy'] 
+                        : filters.side.filter(s => s !== 'buy');
+                      handleFilterChange('side', newSides);
+                    }}
+                    className="rounded text-space-black focus:ring-space-black"
+                  />
+                  <span className="text-sm">买入</span>
+                </label>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={filters.side.includes('sell')}
+                    onChange={(e) => {
+                      const newSides = e.target.checked 
+                        ? [...filters.side, 'sell'] 
+                        : filters.side.filter(s => s !== 'sell');
+                      handleFilterChange('side', newSides);
+                    }}
+                    className="rounded text-space-black focus:ring-space-black"
+                  />
+                  <span className="text-sm">卖出</span>
+                </label>
+              </div>
             </div>
 
             {/* Provider Filter */}
