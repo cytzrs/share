@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { GlassCard } from '../components/ui';
 import { StockDetailDrawer, StockCodeLink } from '../components/stock';
-import { marketApi, quotesApi, type MarketDataResponse, type HotStocksResponse, type StockQuoteListResponse, type StockHistoryResponse } from '../services/api';
+import { marketApi, quotesApi, agentApi, type MarketDataResponse, type HotStocksResponse, type StockQuoteListResponse, type StockHistoryResponse } from '../services/api';
 import { useToast, useAuth } from '../contexts';
 
 type TabType = 'stock_list' | 'hot_stocks';
@@ -17,12 +17,15 @@ const MarketData: React.FC = () => {
   const [hotStocksData, setHotStocksData] = useState<HotStocksResponse | null>(null);
   const [hotStocksPage, setHotStocksPage] = useState(1);
   const [hotStocksLoading, setHotStocksLoading] = useState(false);
+  const [hotStocksPageSize, setHotStocksPageSize] = useState(20);
   
   // 股票列表
   const [stockListData, setStockListData] = useState<StockQuoteListResponse | null>(null);
   const [stockListPage, setStockListPage] = useState(1);
   const [stockListLoading, setStockListLoading] = useState(false);
   const [stockListSearch, setStockListSearch] = useState('');
+  const [stockListPageSize, setStockListPageSize] = useState(20);
+  const [stockListShowOnlyHoldings, setStockListShowOnlyHoldings] = useState(false);
   const [refreshingStock, setRefreshingStock] = useState<string | null>(null);
   
   // 历史数据弹窗
@@ -37,6 +40,11 @@ const MarketData: React.FC = () => {
   const [searchText, setSearchText] = useState('');
   const [sortBy, setSortBy] = useState<'change_pct' | 'volume' | 'amount'>('change_pct');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [showOnlyHoldings, setShowOnlyHoldings] = useState(false);
+  
+  // 持仓股票代码列表
+  const [holdingStockCodes, setHoldingStockCodes] = useState<string[]>([]);
+  const [loadingHoldings, setLoadingHoldings] = useState(false);
   
   const toast = useToast();
   const { isAuthenticated } = useAuth();
@@ -47,20 +55,20 @@ const MarketData: React.FC = () => {
       setError(null);
       const response = await marketApi.getAll();
       setData(response);
-      await loadHotStocks(1);
-      await loadStockList(1);
+      await loadHotStocks(1, hotStocksPageSize);
+      await loadStockList(1, undefined, stockListPageSize);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载数据失败');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hotStocksPageSize, stockListPageSize]);
 
 
-  const loadHotStocks = useCallback(async (page: number) => {
+  const loadHotStocks = useCallback(async (page: number, pageSize: number = hotStocksPageSize) => {
     try {
       setHotStocksLoading(true);
-      const response = await marketApi.getHotStocks(page, 20);
+      const response = await marketApi.getHotStocks(page, pageSize);
       setHotStocksData(response);
       setHotStocksPage(page);
     } catch (err) {
@@ -68,20 +76,47 @@ const MarketData: React.FC = () => {
     } finally {
       setHotStocksLoading(false);
     }
-  }, []);
+  }, [hotStocksPageSize]);
 
-  const loadStockList = useCallback(async (page: number, search?: string) => {
+  const loadStockList = useCallback(async (page: number, search?: string, pageSize?: number) => {
     try {
       setStockListLoading(true);
-      const response = await quotesApi.list({ page, page_size: 20, search: search || undefined });
-      setStockListData(response);
+      
+      // 获取所有股票列表数据
+      const response = await quotesApi.list({ page, page_size: pageSize || stockListPageSize, search: search || undefined });
+      
+      // 如果启用了"只看持仓"筛选，则只显示持仓股票
+      if (stockListShowOnlyHoldings && holdingStockCodes.length > 0) {
+        const filteredItems = response.items.filter(item => 
+          holdingStockCodes.includes(item.stock_code)
+        );
+        
+        // 重新计算分页信息
+        const total = filteredItems.length;
+        const page_size = pageSize || stockListPageSize;
+        const total_pages = Math.ceil(total / page_size);
+        const startIdx = (page - 1) * page_size;
+        const endIdx = startIdx + page_size;
+        const paginatedItems = filteredItems.slice(startIdx, endIdx);
+        
+        setStockListData({
+          items: paginatedItems,
+          total,
+          page,
+          page_size,
+          total_pages
+        });
+      } else {
+        setStockListData(response);
+      }
+      
       setStockListPage(page);
     } catch (err) {
       console.error('Failed to load stock list:', err);
     } finally {
       setStockListLoading(false);
     }
-  }, []);
+  }, [stockListPageSize, stockListShowOnlyHoldings, holdingStockCodes]);
 
   const handleRefreshStock = useCallback(async (stockCode: string) => {
     try {
@@ -137,7 +172,31 @@ const MarketData: React.FC = () => {
     return () => window.removeEventListener('keydown', handleEsc);
   }, [showHistoryModal]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { 
+    loadData(); 
+  }, [loadData]);
+
+  // 加载持仓股票数据
+  useEffect(() => {
+    const loadHoldingStocks = async () => {
+      if ((showOnlyHoldings || stockListShowOnlyHoldings) && holdingStockCodes.length === 0 && !loadingHoldings) {
+        try {
+          setLoadingHoldings(true);
+          // 获取所有agent的持仓汇总数据
+          const response = await agentApi.getPositionsSummary();
+          // 提取所有持仓股票代码
+          const codes = response.stocks.map(stock => stock.stock_code);
+          setHoldingStockCodes(codes);
+        } catch (err) {
+          console.error('Failed to load holding stocks:', err);
+        } finally {
+          setLoadingHoldings(false);
+        }
+      }
+    };
+    
+    loadHoldingStocks();
+  }, [showOnlyHoldings, stockListShowOnlyHoldings, holdingStockCodes.length, loadingHoldings]);
 
   const formatAmount = (value: number): string => {
     if (value >= 100000000) return `${(value / 100000000).toFixed(2)}亿`;
@@ -159,6 +218,10 @@ const MarketData: React.FC = () => {
         stock.name.toLowerCase().includes(searchText.toLowerCase())
       );
     }
+    // 如果启用了"只看持仓"筛选，则只显示持仓股票
+    if (showOnlyHoldings && holdingStockCodes.length > 0) {
+      stocks = stocks.filter(stock => holdingStockCodes.includes(stock.code));
+    }
     stocks = [...stocks].sort((a, b) => {
       let aVal = 0, bVal = 0;
       if (sortBy === 'change_pct') { aVal = a.change_pct; bVal = b.change_pct; }
@@ -167,7 +230,7 @@ const MarketData: React.FC = () => {
       return sortOrder === 'desc' ? bVal - aVal : aVal - bVal;
     });
     return stocks;
-  }, [hotStocks, searchText, sortBy, sortOrder]);
+  }, [hotStocks, searchText, sortBy, sortOrder, showOnlyHoldings, holdingStockCodes]);
 
   if (loading && !data) {
     return (
@@ -305,12 +368,23 @@ const MarketData: React.FC = () => {
                   placeholder="搜索股票代码..."
                   className="flex-1 px-3 py-1.5 text-sm rounded-lg bg-gray-100 border-none outline-none focus:ring-2 focus:ring-info-blue/20"
                 />
-                <button
-                  onClick={handleStockListSearch}
-                  className="px-4 py-1.5 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors cursor-pointer"
-                >
-                  搜索
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleStockListSearch}
+                    className="px-4 py-1.5 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors cursor-pointer"
+                  >
+                    搜索
+                  </button>
+                  <label className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={stockListShowOnlyHoldings}
+                      onChange={(e) => setStockListShowOnlyHoldings(e.target.checked)}
+                      className="rounded text-space-black focus:ring-space-black"
+                    />
+                    <span>只看持仓</span>
+                  </label>
+                </div>
               </div>
               
               {stockListLoading ? (
@@ -380,13 +454,29 @@ const MarketData: React.FC = () => {
                   </div>
                   {stockListData.total_pages > 1 && (
                     <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
-                      <div className="text-xs text-gray-500">第 {stockListData.page} / {stockListData.total_pages} 页</div>
                       <div className="flex items-center gap-2">
-                        <button onClick={() => loadStockList(1, stockListSearch)} disabled={stockListPage === 1 || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">首页</button>
-                        <button onClick={() => loadStockList(stockListPage - 1, stockListSearch)} disabled={stockListPage === 1 || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">上一页</button>
+                        <div className="text-xs text-gray-500">第 {stockListData.page} / {stockListData.total_pages} 页</div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs text-gray-500">每页</span>
+                          <select
+                            value={stockListPageSize}
+                            onChange={(e) => handleStockListPageSizeChange(Number(e.target.value))}
+                            className="px-1 py-0.5 text-xs rounded bg-gray-100 border-none outline-none focus:ring-1 focus:ring-info-blue/20"
+                          >
+                            <option value="10">10</option>
+                            <option value="20">20</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                          </select>
+                          <span className="text-xs text-gray-500">条</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => loadStockList(1, stockListSearch, stockListPageSize)} disabled={stockListPage === 1 || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">首页</button>
+                        <button onClick={() => loadStockList(stockListPage - 1, stockListSearch, stockListPageSize)} disabled={stockListPage === 1 || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">上一页</button>
                         <span className="px-3 py-1 text-xs bg-blue-500 text-white rounded">{stockListPage}</span>
-                        <button onClick={() => loadStockList(stockListPage + 1, stockListSearch)} disabled={stockListPage >= stockListData.total_pages || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">下一页</button>
-                        <button onClick={() => loadStockList(stockListData.total_pages, stockListSearch)} disabled={stockListPage >= stockListData.total_pages || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">末页</button>
+                        <button onClick={() => loadStockList(stockListPage + 1, stockListSearch, stockListPageSize)} disabled={stockListPage >= stockListData.total_pages || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">下一页</button>
+                        <button onClick={() => loadStockList(stockListData.total_pages, stockListSearch, stockListPageSize)} disabled={stockListPage >= stockListData.total_pages || stockListLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">末页</button>
                       </div>
                     </div>
                   )}
@@ -425,10 +515,19 @@ const MarketData: React.FC = () => {
                   >
                     {sortOrder === 'desc' ? '↓' : '↑'}
                   </button>
+                  <label className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showOnlyHoldings}
+                      onChange={(e) => setShowOnlyHoldings(e.target.checked)}
+                      className="rounded text-space-black focus:ring-space-black"
+                    />
+                    <span>只看持仓</span>
+                  </label>
                 </div>
               </div>
 
-              {hotStocksLoading ? (
+              {(hotStocksLoading || (showOnlyHoldings && loadingHoldings)) ? (
                 <div className="text-center py-8 text-gray-400">加载中...</div>
               ) : filteredAndSortedStocks.length > 0 ? (
                 <>
@@ -466,13 +565,29 @@ const MarketData: React.FC = () => {
                   </div>
                   {hotStocksPagination && hotStocksPagination.total_pages > 1 && (
                     <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
-                      <div className="text-xs text-gray-500">第 {hotStocksPagination.page} / {hotStocksPagination.total_pages} 页</div>
                       <div className="flex items-center gap-2">
-                        <button onClick={() => loadHotStocks(1)} disabled={hotStocksPage === 1 || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">首页</button>
-                        <button onClick={() => loadHotStocks(hotStocksPage - 1)} disabled={hotStocksPage === 1 || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">上一页</button>
+                        <div className="text-xs text-gray-500">第 {hotStocksPagination.page} / {hotStocksPagination.total_pages} 页</div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs text-gray-500">每页</span>
+                          <select
+                            value={hotStocksPageSize}
+                            onChange={(e) => handleHotStocksPageSizeChange(Number(e.target.value))}
+                            className="px-1 py-0.5 text-xs rounded bg-gray-100 border-none outline-none focus:ring-1 focus:ring-info-blue/20"
+                          >
+                            <option value="10">10</option>
+                            <option value="20">20</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                          </select>
+                          <span className="text-xs text-gray-500">条</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => loadHotStocks(1, hotStocksPageSize)} disabled={hotStocksPage === 1 || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">首页</button>
+                        <button onClick={() => loadHotStocks(hotStocksPage - 1, hotStocksPageSize)} disabled={hotStocksPage === 1 || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">上一页</button>
                         <span className="px-3 py-1 text-xs bg-blue-500 text-white rounded">{hotStocksPage}</span>
-                        <button onClick={() => loadHotStocks(hotStocksPage + 1)} disabled={hotStocksPage >= hotStocksPagination.total_pages || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">下一页</button>
-                        <button onClick={() => loadHotStocks(hotStocksPagination.total_pages)} disabled={hotStocksPage >= hotStocksPagination.total_pages || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">末页</button>
+                        <button onClick={() => loadHotStocks(hotStocksPage + 1, hotStocksPageSize)} disabled={hotStocksPage >= hotStocksPagination.total_pages || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">下一页</button>
+                        <button onClick={() => loadHotStocks(hotStocksPagination.total_pages, hotStocksPageSize)} disabled={hotStocksPage >= hotStocksPagination.total_pages || hotStocksLoading} className="px-2 py-1 text-xs rounded bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">末页</button>
                       </div>
                     </div>
                   )}
