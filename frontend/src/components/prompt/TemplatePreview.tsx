@@ -65,6 +65,40 @@ const PLACEHOLDER_LABELS: Record<string, string> = {
   queue_position: '排队位置',
   // MCP工具类
   mcp_tools: 'MCP工具列表',
+  // MCP服务工具
+  mcp_get_stock_basic_info: '获取股票基础信息',
+  mcp_get_stock_company_info: '获取上市公司信息',
+  mcp_get_registered_capital: '获取注册资本信息',
+  mcp_get_stock_management: '获取管理层信息',
+  mcp_get_daily_data: '获取日线行情数据',
+  mcp_get_daily_basic: '获取每日技术指标数据',
+  mcp_get_adj_factor: '获取复权因子',
+  mcp_get_suspended_data: '获取停复牌信息',
+  mcp_get_hs_const: '获取沪深股通标的',
+  mcp_get_income_statement: '获取利润表数据',
+  mcp_get_balance_sheet: '获取资产负债表数据',
+  mcp_get_cash_flow: '获取现金流量表数据',
+  mcp_get_financial_indicators: '获取财务指标数据',
+  mcp_get_express_data: '获取快报数据',
+  mcp_get_index_basic: '获取指数基本信息',
+  mcp_get_index_daily: '获取指数日线行情',
+  mcp_get_index_weight: '获取指数成分股权重',
+  mcp_get_index_monthly: '获取指数月线数据',
+  mcp_get_fund_basic: '获取基金基本信息',
+  mcp_get_fund_daily: '获取场内基金日线行情',
+  mcp_get_fund_adj: '获取基金复权因子',
+  mcp_get_new_share: '获取新股数据',
+  mcp_get_stk_surv: '获取股票增发数据',
+  mcp_get_dividend: '获取分红送股数据',
+  mcp_get_bonus_detail: '获取分红详情',
+  mcp_get_share_float: '获取流通股本数据',
+  mcp_get_margin: '获取融资融券数据',
+  mcp_get_margin_detail: '获取融资融券明细数据',
+  mcp_get_margin_sse: '获取上交所融资融券数据',
+  mcp_get_top_list: '获取龙虎榜数据',
+  mcp_get_top_inst: '获取机构龙虎榜数据',
+  mcp_get_top_holders: '获取股东龙虎榜数据',
+  mcp_get_news: '获取新闻资讯',
 };
 
 // Default sample data for preview
@@ -235,6 +269,141 @@ const DEFAULT_SAMPLE_DATA: Record<string, string> = {
 | place_order | 下单交易 |
 | cancel_order | 撤销订单 |
 | get_positions | 获取持仓信息 |`,
+
+  // MCP服务数据示例
+  mcp_get_news: JSON.stringify({
+    news: [
+      { title: "公司发布年度业绩预告", content: "预计净利润同比增长15-20%", date: "2024-12-30" },
+      { title: "重大合同签署公告", content: "与某知名企业签署战略合作协议", date: "2024-12-28" },
+      { title: "分红送股公告", content: "拟每10股派现2元送3股", date: "2024-12-25" }
+    ],
+    sentiment: "positive",
+    keywords: ["利好", "业绩增长", "合作"]
+  }, null, 2),
+  
+  mcp_get_top_holders: JSON.stringify({
+    holders: [
+      { holder_name: "某投资机构", change_type: "增持", change_amount: "500万股", change_ratio: "2.5%" },
+      { holder_name: "某信托公司", change_type: "减持", change_amount: "300万股", change_ratio: "1.2%" }
+    ],
+    net_change: "+200万股",
+    sentiment: "positive"
+  }, null, 2),
+  
+  mcp_get_stock_company_info: JSON.stringify({
+    company_name: "浦发银行",
+    industry: "银行",
+    market_cap: "3450亿",
+    established_date: "1999-09-20",
+    business_scope: "公司银行业务、个人银行业务、投资银行业务、资产托管业务等",
+    management: {
+      chairman: "张某某",
+      ceo: "李某某"
+    }
+  }, null, 2),
+  
+  mcp_get_dividend: JSON.stringify({
+    dividends: [
+      { announcement_date: "2024-03-15", record_date: "2024-04-10", dividend: "每10股派现2.5元", ex_date: "2024-04-12" },
+      { announcement_date: "2024-06-15", record_date: "2024-07-10", dividend: "每10股送3股转增2股", ex_date: "2024-07-12" }
+    ]
+  }, null, 2),
+  
+  mcp_get_new_share: JSON.stringify({
+    new_shares: [
+      { code: "688001", name: "某某科技", issue_date: "2024-12-20", issue_price: "28.50", status: "即将上市" },
+      { code: "603001", name: "某某实业", issue_date: "2024-12-25", issue_price: "15.80", status: "申购中" }
+    ],
+    impact_analysis: "新IPO可能对相关板块资金产生分流效应"
+  }, null, 2),
+  
+  mcp_get_margin: JSON.stringify({
+    margin_balance: "1250亿",
+    margin_net_inflow: "+12.5亿",
+    margin_rate: "2.3%",
+    trend: "increasing"
+  }, null, 2),
+  
+  mcp_get_top_list: JSON.stringify({
+    top_stocks: [
+      { code: "600000", name: "浦发银行", reason: "日涨跌幅偏离值达7%", net_buy: "2.5亿", broker_deals: "15" },
+      { code: "000001", name: "平安银行", reason: "振幅值达15%", net_buy: "1.8亿", broker_deals: "12" }
+    ]
+  }, null, 2),
+  
+  mcp_get_margin_detail: JSON.stringify({
+    margin_details: [
+      { code: "600000", name: "浦发银行", margin_buy: "2.5亿", margin_sell: "0.8亿", net_margin: "1.7亿", date: "2024-12-30" },
+      { code: "000001", name: "平安银行", margin_buy: "1.8亿", margin_sell: "0.5亿", net_margin: "1.3亿", date: "2024-12-30" }
+    ],
+    total_margin: "12.5亿",
+    margin_balance: "8.2亿"
+  }, null, 2),
+  
+  mcp_get_top_inst: JSON.stringify({
+    institutional_trades: [
+      { code: "600000", name: "浦发银行", inst_name: "某公募基金", buy_amount: "1.2亿", sell_amount: "0", net_buy: "1.2亿" },
+      { code: "000001", name: "平安银行", inst_name: "某保险公司", buy_amount: "0.8亿", sell_amount: "0.3亿", net_buy: "0.5亿" }
+    ]
+  }, null, 2),
+  
+  mcp_get_index_daily: JSON.stringify({
+    indices: [
+      { code: "000001", name: "上证指数", close: 3150.25, change_pct: 0.85, volume: "1.2亿手" },
+      { code: "399001", name: "深证成指", close: 10250.36, change_pct: 1.12, volume: "9500万手" },
+      { code: "399006", name: "创业板指", close: 2050.18, change_pct: 1.56, volume: "6800万手" }
+    ]
+  }, null, 2),
+  
+  mcp_get_index_weight: JSON.stringify({
+    index_code: "000300",
+    index_name: "沪深300",
+    weights: [
+      { code: "600519", name: "贵州茅台", weight: "5.2%" },
+      { code: "000858", name: "五粮液", weight: "3.1%" },
+      { code: "600036", name: "招商银行", weight: "2.8%" }
+    ]
+  }, null, 2),
+  
+  // 其他MCP工具的示例数据
+  mcp_get_stock_basic_info: JSON.stringify({
+    stocks: [
+      { code: "600000", name: "浦发银行", list_date: "1999-11-10", market: "主板", status: "上市" },
+      { code: "000001", name: "平安银行", list_date: "1991-04-03", market: "主板", status: "上市" }
+    ]
+  }, null, 2),
+  
+  mcp_get_registered_capital: JSON.stringify({
+    capitals: [
+      { code: "600000", name: "浦发银行", registered_capital: "293.52亿", paid_capital: "293.52亿" },
+      { code: "000001", name: "平安银行", registered_capital: "194.06亿", paid_capital: "194.06亿" }
+    ]
+  }, null, 2),
+  
+  mcp_get_stock_management: JSON.stringify({
+    management: [
+      { code: "600000", name: "浦发银行", chairman: "张某某", general_manager: "李某某", secretary: "王某某" },
+      { code: "000001", name: "平安银行", chairman: "赵某某", general_manager: "陈某某", secretary: "刘某某" }
+    ]
+  }, null, 2),
+  
+  mcp_get_daily_data: JSON.stringify({
+    daily_data: [
+      { code: "600000", date: "2024-12-30", open: 10.20, high: 10.45, low: 10.15, close: 10.35, volume: 12345678 }
+    ]
+  }, null, 2),
+  
+  mcp_get_daily_basic: JSON.stringify({
+    daily_basic: [
+      { code: "600000", pe: 5.2, pb: 0.45, turnover_rate: 1.23, volume_ratio: 1.15 }
+    ]
+  }, null, 2),
+  
+  mcp_get_financial_indicators: JSON.stringify({
+    indicators: [
+      { code: "600000", roe: 12.5, roa: 1.2, gross_margin: 35.6, net_margin: 28.3 }
+    ]
+  }, null, 2),
 };
 
 /**
