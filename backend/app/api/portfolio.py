@@ -983,19 +983,22 @@ async def export_transactions_excel(
         wb.save(output)
         output.seek(0)
 
-        # 生成文件名
+        # 生成文件名（使用英文避免编码问题）
         if agent_id == "all":
-            filename = f"所有Agent_交易记录_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+            filename = f"all_agents_transactions_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
         else:
-            filename = (
-                f"{agents_info[0].name}_交易记录_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-            )
+            # 清理Agent名称中的特殊字符
+            safe_name = "".join(
+                c for c in agents_info[0].name if c.isalnum() or c in (" ", "-", "_")
+            ).rstrip()
+            safe_name = safe_name.replace(" ", "_")
+            filename = f"{safe_name}_transactions_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
 
         return StreamingResponse(
             output,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={
-                "Content-Disposition": f"attachment; filename={filename}",
+                "Content-Disposition": f'attachment; filename="{filename}"',
             },
         )
 

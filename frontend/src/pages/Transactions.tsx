@@ -199,11 +199,12 @@ const Transactions: React.FC = () => {
   // Load providers list
   const loadProviders = async () => {
     try {
-      const response = await fetch(`${API_BASE}/llm-providers`);
+      const response = await fetch(`${API_BASE}/api/v1/llm-providers`);
       const data = await response.json();
       setProviders(data.providers || []);
     } catch (err) {
       console.error('加载渠道列表失败:', err);
+      setProviders([]); // 确保错误时设置空数组
     }
   };
   
@@ -240,7 +241,7 @@ const Transactions: React.FC = () => {
   const loadLogs = async (providerId: string, page: number = 1) => {
     setLogsLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/llm-providers/${providerId}/logs?page=${page}&page_size=20`);
+      const response = await fetch(`${API_BASE}/api/v1/llm-providers/${providerId}/logs?page=${page}&page_size=20`);
       const data = await response.json();
       setLogs(data.logs);
       setLogsTotal(data.total);
@@ -443,7 +444,7 @@ const Transactions: React.FC = () => {
       // 构建导出URL - portfolio API 挂载在 agents 路由下
       // 如果没有选择特定agent，则导出所有agent的记录
       const agentId = filters.agentId || "all";
-      const exportUrl = `${API_BASE}/agents/${agentId}/transactions/export`;
+      const exportUrl = `${API_BASE}/api/v1/agents/${agentId}/transactions/export`;
       const urlWithParams = params.toString() ? `${exportUrl}?${params.toString()}` : exportUrl;
       
       // 发起请求
