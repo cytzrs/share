@@ -7,6 +7,10 @@ interface PlaceholderInfo {
   label: string;
   category: string;
   description: string;
+  is_mcp_tool?: boolean;
+  server_id?: number;
+  server_name?: string;
+  tool_name?: string;
 }
 
 interface TemplateEditorProps {
@@ -227,7 +231,12 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                     onClick={() => setExpandedCategory(expandedCategory === category ? null : category)}
                     className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-t-lg"
                   >
-                    <span>{category}</span>
+                    <div className="flex items-center gap-2">
+                      <span>{category}</span>
+                      {category.startsWith('MCP服务') && (
+                        <span className="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded-full">MCP</span>
+                      )}
+                    </div>
                     <span className="text-xs text-gray-500">({placeholders.length})</span>
                   </button>
                   
@@ -237,17 +246,35 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                         <button
                           key={placeholder.name}
                           onClick={() => insertPlaceholder(placeholder.name)}
-                          className="w-full text-left px-2 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                          className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${
+                            placeholder.is_mcp_tool
+                              ? 'text-gray-600 dark:text-gray-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-blue-200 dark:border-blue-700'
+                              : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
+                          }`}
                         >
-                          <div className="font-medium text-gray-700 dark:text-gray-300">
-                            {placeholder.label}
+                          <div className="flex items-center gap-2">
+                            <div className="font-medium text-gray-700 dark:text-gray-300">
+                              {placeholder.label}
+                            </div>
+                            {placeholder.is_mcp_tool && (
+                              <span className="text-xs px-1 py-0.5 bg-blue-100 text-blue-700 rounded">MCP</span>
+                            )}
                           </div>
-                          <div className="font-mono text-[10px] text-gray-500">
+                          <div className="font-mono text-[10px] text-gray-500 mt-0.5">
                             {`{{${placeholder.name}}}`}
                           </div>
                           {placeholder.description && (
-                            <div className="text-[10px] text-gray-400 mt-0.5 line-clamp-2">
+                            <div className={`mt-0.5 ${
+                              placeholder.is_mcp_tool
+                                ? 'text-[10px] text-blue-600 dark:text-blue-400 line-clamp-3'
+                                : 'text-[10px] text-gray-400 line-clamp-2'
+                            }`}>
                               {placeholder.description}
+                            </div>
+                          )}
+                          {placeholder.is_mcp_tool && (
+                            <div className="text-[10px] text-blue-500 dark:text-blue-400 mt-1">
+                              服务: {placeholder.server_name} • 工具: {placeholder.tool_name}
                             </div>
                           )}
                         </button>
@@ -271,13 +298,25 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
                       <div
                         key={index}
                         className={`flex items-center gap-2 px-2 py-1 text-xs rounded ${
-                          info ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-yellow-50 text-yellow-700 border border-yellow-200'
+                          info?.is_mcp_tool
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : info
+                            ? 'bg-green-50 text-green-700 border border-green-200'
+                            : 'bg-yellow-50 text-yellow-700 border border-yellow-200'
                         }`}
                       >
                         <span className="font-mono">{`{{${placeholder}}}`}</span>
                         <span className="font-medium">{info?.label || '未知占位符'}</span>
+                        {info?.is_mcp_tool && (
+                          <span className="text-xs px-1 py-0.5 bg-blue-100 text-blue-700 rounded">MCP</span>
+                        )}
                         <span className="text-gray-400">•</span>
                         <span className="text-[10px]">{info?.category || '未分类'}</span>
+                        {info?.is_mcp_tool && (
+                          <span className="text-[10px] text-blue-600">
+                            ({info.server_name})
+                          </span>
+                        )}
                       </div>
                     );
                   })}

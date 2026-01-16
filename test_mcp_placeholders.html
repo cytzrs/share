@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MCP占位符功能测试</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .placeholder-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 8px; }
+        .placeholder-item { 
+            margin: 5px 0; 
+            padding: 8px; 
+            border: 1px solid #e5e7eb; 
+            border-radius: 4px; 
+            background: #f9fafb; 
+        }
+        .mcp-placeholder { 
+            border-color: #3b82f6; 
+            background: #eff6ff; 
+            border-left: 4px solid #3b82f6; 
+        }
+        .category-title { 
+            font-weight: bold; 
+            margin-bottom: 10px; 
+            color: #374151; 
+        }
+        .mcp-category { 
+            color: #3b82f6; 
+        }
+        .code { 
+            font-family: monospace; 
+            background: #f3f4f6; 
+            padding: 2px 4px; 
+            border-radius: 3px; 
+        }
+        .description { 
+            color: #6b7280;; 
+            font-size: 0.9em; 
+            margin-top: 5px; 
+        }
+    </style>
+</head>
+<body>
+    <h1>🔧 MCP占位符功能测试</h1>
+    <p>此页面展示新增的MCP服务工具占位符功能</p>
+
+    <div id="loading">正在加载占位符数据...</div>
+    <div id="results" style="display: none;"></div>
+
+    <script>
+        async function loadPlaceholders() {
+            try {
+                const response = await fetch('http://localhost:8000/api/v1/templates/placeholders');
+                const data = await response.json();
+                
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('results').style.display = 'block';
+                
+                const resultsDiv = document.getElementById('results');
+                
+                // 显示统计信息
+                const totalPlaceholders = data.placeholders.length;
+                const mcpPlaceholders = data.placeholders.filter(p => p.is_mcp_tool).length;
+                const categories = Object.keys(data.categories);
+                
+                const statsDiv = document.createElement('div');
+                statsDiv.innerHTML = `
+                    <h2>📊 统计信息</h2>
+                    <p>总占位符数量: <strong>${totalPlaceholders}</strong></p>
+                    <p>MCP工具占位符数量: <strong>${mcpPlaceholders}</strong></p>
+                    <p>分类数量: <strong>${categories.length}</strong></p>
+                    <hr>
+                `;
+                resultsDiv.appendChild(statsDiv);
+                
+                // 显示每个分类的占位符
+                Object.entries(data.categories).forEach(([category, placeholders]) => {
+                    const sectionDiv = document.createElement('div');
+                    sectionDiv.className = 'placeholder-section';
+                    
+                    const isMcpCategory = category.startsWith('MCP服务');
+                    sectionDiv.innerHTML = `
+                        <div class="category-title ${isMcpCategory ? 'mcp-category' : ''}">
+                            ${category} ${isMcpCategory ? '🔧' : ''} (${placeholders.length})
+                        </div>
+                    `;
+                    
+                    placeholders.forEach(placeholder => {
+                        const isMcpTool = placeholder.is_mcp_tool;
+                        const itemDiv = document.createElement('div');
+                        itemDiv.className = `placeholder-item ${isMcpTool ? 'mcp-placeholder' : ''}`;
+                        
+                        itemDiv.innerHTML = `
+                            <div><strong>${placeholder.label}</strong></div>
+                            <div class="code">{{${placeholder.name}}}</div>
+                            <div class="description">${placeholder.description.replace(/\n/g, '<br>')}</div>
+                            ${isMcpTool ? `<div style="color: #3b82f6; font-size: 0.8em; margin-top: 5px;">
+                                服务: ${placeholder.server_name} • 工具: ${placeholder.tool_name}
+                            </div>` : ''}
+                        `;
+                        
+                        sectionDiv.appendChild(itemDiv);
+                    });
+                    
+                    resultsDiv.appendChild(sectionDiv);
+                });
+                
+            } catch (error) {
+                document.getElementById('loading').innerHTML = `<span style="color: red;">加载失败: ${error.message}</span>`;
+            }
+        }
+        
+        // 页面加载完成后获取数据
+        loadPlaceholders();
+    </script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 """提示词模板API路由"""
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Optional, List
@@ -19,6 +20,8 @@ from app.api.schemas import (
 )
 from app.core.auth import require_admin
 from app.core.timezone import now as tz_now
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -58,12 +61,13 @@ def _db_model_to_entity(model: PromptTemplateModel) -> PromptTemplate:
 @router.get(
     "/placeholders",
     summary="获取系统占位符列表",
-    description="获取所有可用的提示词占位符及其说明",
+    description="获取所有可用的提示词占位符及其说明，包括MCP服务工具",
 )
 async def get_placeholders(db: Session = Depends(get_db)):
     """获取系统占位符列表
 
     返回所有可用的占位符，包含名称、中文标签、分类和描述
+    包括系统占位符和MCP服务工具占位符
     """
     # 获取MCP工具的占位符信息
     from app.services.mcp_service import MCPService
@@ -96,6 +100,43 @@ async def get_placeholders(db: Session = Depends(get_db)):
         if category not in categories:
             categories[category] = []
         categories[category].append(placeholder)
+
+    # 处理MCP服务工具占位符
+    try:
+        # 获取所有启用的MCP服务
+        mcp_servers, _ = mcp_service.list_servers({"status": "enabled"}, 1, 100)
+
+        for server in mcp_servers:
+            try:
+                # 获取每个服务的工具列表
+                tools = mcp_service.discover_tools(server.server_id)
+
+                for tool in tools:
+                    # 为每个MCP工具创建占位符
+                    tool_placeholder = {
+                        "name": f"mcp_{tool['name']}",
+                        "label": f"{tool['name']}",
+                        "category": f"MCP服务 - {server.display_name}",
+                        "description": tool.get("description", "MCP工具占位符"),
+                        "server_id": server.server_id,
+                        "server_name": server.display_name,
+                        "tool_name": tool["name"],
+                        "is_mcp_tool": True,
+                    }
+                    placeholders.append(tool_placeholder)
+
+                    # 添加到分类中
+                    category = tool_placeholder["category"]
+                    if category not in categories:
+                        categories[category] = []
+                    categories[category].append(tool_placeholder)
+
+            except Exception as e:
+                logging.warning(f"获取MCP服务 {server.display_name} 的工具列表失败: {e}")
+                continue
+
+    except Exception as e:
+        logging.warning(f"获取MCP服务列表失败: {e}")
 
     return {
         "placeholders": placeholders,
