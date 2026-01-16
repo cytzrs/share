@@ -91,7 +91,7 @@ const LLMLogs: React.FC = () => {
   
   const loadProviders = async () => {
     try {
-      const response = await fetch(`${API_BASE}/llm-providers`);
+      const response = await fetch(`${API_BASE}/api/v1/llm-providers`);
       const data = await response.json();
       setProviders(data.providers || []);
     } catch (err) {
@@ -101,7 +101,7 @@ const LLMLogs: React.FC = () => {
   
   const loadAgents = async () => {
     try {
-      const response = await fetch(`${API_BASE}/agents?page=1&page_size=100`);
+      const response = await fetch(`${API_BASE}/api/v1/agents?page=1&page_size=100`);
       const data = await response.json();
       setAgents(data.agents || []);
     } catch (err) {
@@ -124,7 +124,7 @@ const LLMLogs: React.FC = () => {
       if (filters.agentId) params.append('agent_id', filters.agentId);
       if (filters.status) params.append('status', filters.status);
       
-      const response = await fetch(`${API_BASE}/llm-providers/logs/all?${params}`);
+      const response = await fetch(`${API_BASE}/api/v1/llm-providers/logs/all?${params}`);
       const data = await response.json();
       
       setLogs(data.logs || []);

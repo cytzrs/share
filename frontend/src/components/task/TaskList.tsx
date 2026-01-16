@@ -138,6 +138,50 @@ export const TaskList: React.FC<TaskListProps> = ({
     </button>
   );
 
+  // Trading time status component
+  const TradingTimeStatus: React.FC<{ isTradingDayOnly: boolean }> = ({ isTradingDayOnly }) => {
+    if (!isTradingDayOnly) return null;
+    
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const currentTime = now.getHours() * 60 + now.getMinutes();
+    
+    // A股交易时段：9:20-11:35, 13:00-15:05 (周一至周五)
+    const morningStart = 9 * 60 + 20;   // 560分钟
+    const morningEnd = 11 * 60 + 35;    // 695分钟
+    const afternoonStart = 13 * 60;     // 780分钟
+    const afternoonEnd = 15 * 60 + 5;   // 905分钟
+    
+    let statusColor = 'text-gray-400';
+    let statusText = '仅交易日';
+    
+    if (dayOfWeek >= 1 && dayOfWeek <= 5) { // 周一到周五
+      if ((currentTime >= morningStart && currentTime <= morningEnd) ||
+          (currentTime >= afternoonStart && currentTime <= afternoonEnd)) {
+        statusColor = 'text-green-600';
+        statusText = '交易时段内';
+      } else if (currentTime >= morningEnd && currentTime < afternoonStart) {
+        statusColor = 'text-yellow-600';
+        statusText = '午休时段';
+      } else if (currentTime < morningStart) {
+        statusColor = 'text-orange-600';
+        statusText = '开盘前';
+      } else {
+        statusColor = 'text-red-600';
+        statusText = '已收盘';
+      }
+    } else { // 周六周日
+      statusColor = 'text-gray-500';
+      statusText = '非交易日';
+    }
+    
+    return (
+      <span className={`text-xs ${statusColor} font-medium`}>
+        {statusText}
+      </span>
+    );
+  };
+
   // Action buttons component
   const ActionButtons: React.FC<{ task: SystemTask }> = ({ task }) => {
     const isTriggering = triggeringTaskId === task.task_id;
@@ -278,6 +322,9 @@ export const TaskList: React.FC<TaskListProps> = ({
                 任务名称
               </th>
               <th className="py-2 px-2 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
+                交易时间
+              </th>
+              <th className="py-2 px-2 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
                 类型
               </th>
               <th className="py-2 px-2 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
@@ -303,13 +350,13 @@ export const TaskList: React.FC<TaskListProps> = ({
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-gray-400 text-sm">
+                <td colSpan={9} className="py-8 text-center text-gray-400 text-sm">
                   加载中...
                 </td>
               </tr>
             ) : filteredTasks.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-gray-400 text-sm">
+                <td colSpan={9} className="py-8 text-center text-gray-400 text-sm">
                   {tasks.length === 0 ? '暂无任务' : '没有匹配的任务'}
                 </td>
               </tr>
@@ -331,6 +378,11 @@ export const TaskList: React.FC<TaskListProps> = ({
                         <span className="text-xs text-gray-400 mt-0.5">仅交易日</span>
                       )}
                     </div>
+                  </td>
+
+                  {/* Trading Time Status */}
+                  <td className="py-2 px-2 text-left">
+                    <TradingTimeStatus isTradingDayOnly={task.trading_day_only} />
                   </td>
 
                   {/* Task Type */}

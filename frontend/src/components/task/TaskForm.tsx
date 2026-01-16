@@ -583,7 +583,9 @@ export const TaskForm: React.FC<TaskFormProps> = ({
           <span className="text-sm text-gray-700">仅交易日运行</span>
         </label>
         <span className="text-xs text-gray-400 ml-6">
-          勾选后，任务将在周末和法定节假日自动跳过
+          勾选后，定时任务将在非交易时段自动跳过执行（交易时段：9:20-11:35, 13:00-15:05，周一至周五）
+          <br />
+          <strong className="text-gray-500">注意：手动触发任务不受此限制</strong>
         </span>
       </div>
 

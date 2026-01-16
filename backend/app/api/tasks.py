@@ -33,13 +33,16 @@ router = APIRouter()
 
 # ============== Cron表达式验证API ==============
 
+
 class CronValidateRequest(BaseModel):
     """Cron表达式验证请求"""
+
     cron_expression: str = Field(..., description="Cron表达式")
 
 
 class CronValidateResponse(BaseModel):
     """Cron表达式验证响应"""
+
     valid: bool = Field(..., description="是否有效")
     description: str = Field(default="", description="人性化描述")
     error: Optional[str] = Field(default=None, description="错误信息")
@@ -50,11 +53,11 @@ class CronValidateResponse(BaseModel):
 async def validate_cron(request: CronValidateRequest):
     """验证Cron表达式并返回人性化描述"""
     from app.core.cron_utils import validate_cron_expression
-    
+
     cron_expr = request.cron_expression.strip()
-    
+
     is_valid, error = validate_cron_expression(cron_expr)
-    
+
     if not is_valid:
         return CronValidateResponse(
             valid=False,
@@ -62,15 +65,15 @@ async def validate_cron(request: CronValidateRequest):
             error=error,
             next_run_time=None,
         )
-    
+
     try:
         description = describe_cron_expression(cron_expr)
     except CronValidationError as e:
         description = str(e)
-    
+
     next_time = get_next_run_time(cron_expr)
     next_run_time = next_time.isoformat() if next_time else None
-    
+
     return CronValidateResponse(
         valid=True,
         description=description,
@@ -81,12 +84,13 @@ async def validate_cron(request: CronValidateRequest):
 
 # ============== 任务管理API ==============
 
+
 @router.get("", response_model=TaskListResponse)
 async def list_tasks(db: Session = Depends(get_db)):
     """获取任务列表"""
     task_service = TaskService(db)
     tasks_data = task_service.list_tasks_with_stats()
-    
+
     tasks = [
         TaskResponse(
             task_id=t["task_id"],
@@ -105,7 +109,7 @@ async def list_tasks(db: Session = Depends(get_db)):
         )
         for t in tasks_data
     ]
-    
+
     return TaskListResponse(tasks=tasks, total=len(tasks))
 
 
@@ -117,7 +121,7 @@ async def create_task(
 ):
     """创建任务"""
     task_service = TaskService(db)
-    
+
     try:
         created_task = task_service.create_task(
             name=task.name,
@@ -127,9 +131,9 @@ async def create_task(
             task_type=task.task_type,
             config=task.config,
         )
-        
+
         task_data = task_service.get_task_with_stats(created_task.task_id)
-        
+
         return TaskResponse(
             task_id=task_data["task_id"],
             name=task_data["name"],
@@ -158,7 +162,7 @@ async def update_task(
 ):
     """更新任务"""
     task_service = TaskService(db)
-    
+
     try:
         updated_task = task_service.update_task(
             task_id=task_id,
@@ -169,9 +173,9 @@ async def update_task(
             task_type=task.task_type,
             config=task.config,
         )
-        
+
         task_data = task_service.get_task_with_stats(updated_task.task_id)
-        
+
         return TaskResponse(
             task_id=task_data["task_id"],
             name=task_data["name"],
@@ -201,7 +205,7 @@ async def delete_task(
 ):
     """删除任务"""
     task_service = TaskService(db)
-    
+
     try:
         task_service.delete_task(task_id)
         return {"success": True, "message": "任务删除成功"}
@@ -217,11 +221,11 @@ async def pause_task(
 ):
     """暂停任务"""
     task_service = TaskService(db)
-    
+
     try:
         task_service.pause_task(task_id)
         task_data = task_service.get_task_with_stats(task_id)
-        
+
         return TaskResponse(
             task_id=task_data["task_id"],
             name=task_data["name"],
@@ -249,11 +253,11 @@ async def resume_task(
 ):
     """恢复任务"""
     task_service = TaskService(db)
-    
+
     try:
         task_service.resume_task(task_id)
         task_data = task_service.get_task_with_stats(task_id)
-        
+
         return TaskResponse(
             task_id=task_data["task_id"],
             name=task_data["name"],
@@ -282,30 +286,30 @@ async def trigger_task(
     """手动触发任务"""
     from app.core.task_executor import TaskExecutor
     from app.api.agents import trigger_agent_decision
-    
+
     task_service = TaskService(db)
-    
+
     try:
         task = task_service.get_task(task_id)
     except TaskNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    
-    # 创建执行器并设置回调
-    executor = TaskExecutor(db)
-    
+
+    # 创建执行器并设置回调，启用强制执行（绕过交易时间检查）
+    executor = TaskExecutor(db, force_execution=True)
+
     async def decision_callback(agent_id: str):
         # 调用 agents 模块中的决策触发函数
         return await trigger_agent_decision(agent_id, db)
-    
+
     executor.set_decision_callback(decision_callback)
-    
+
     # 执行任务 - execute_task 内部会处理异常并记录日志
     log = await executor.execute_task(task_id)
-    
+
     # 根据日志状态返回结果
     success = log.status in ("success", "skipped")
     message = "任务触发成功" if success else f"任务执行失败: {log.error_message or '未知错误'}"
-    
+
     return {
         "success": success,
         "message": message,
@@ -316,6 +320,7 @@ async def trigger_task(
 
 # ============== 任务日志API ==============
 
+
 @router.get("/{task_id}/logs", response_model=TaskLogListResponse)
 async def get_task_logs(
     task_id: str,
@@ -325,26 +330,32 @@ async def get_task_logs(
 ):
     """获取任务日志列表"""
     from sqlalchemy import func
-    
-    total = db.query(func.count(SystemTaskLogModel.log_id)).filter(
-        SystemTaskLogModel.task_id == task_id
-    ).scalar() or 0
-    
+
+    total = (
+        db.query(func.count(SystemTaskLogModel.log_id))
+        .filter(SystemTaskLogModel.task_id == task_id)
+        .scalar()
+        or 0
+    )
+
     offset = (page - 1) * page_size
     total_pages = (total + page_size - 1) // page_size if total > 0 else 1
-    
-    logs = db.query(SystemTaskLogModel).filter(
-        SystemTaskLogModel.task_id == task_id
-    ).order_by(
-        SystemTaskLogModel.started_at.desc()
-    ).offset(offset).limit(page_size).all()
-    
+
+    logs = (
+        db.query(SystemTaskLogModel)
+        .filter(SystemTaskLogModel.task_id == task_id)
+        .order_by(SystemTaskLogModel.started_at.desc())
+        .offset(offset)
+        .limit(page_size)
+        .all()
+    )
+
     log_summaries = []
     for log in logs:
         duration_ms = None
         if log.started_at and log.completed_at:
             duration_ms = int((log.completed_at - log.started_at).total_seconds() * 1000)
-        
+
         agent_success_count = 0
         agent_fail_count = 0
         if log.agent_results:
@@ -353,17 +364,19 @@ async def get_task_logs(
                     agent_success_count += 1
                 elif result.get("status") == "failed":
                     agent_fail_count += 1
-        
-        log_summaries.append(TaskLogSummary(
-            log_id=log.log_id,
-            started_at=log.started_at.isoformat() if log.started_at else None,
-            completed_at=log.completed_at.isoformat() if log.completed_at else None,
-            status=log.status,
-            duration_ms=duration_ms,
-            agent_success_count=agent_success_count,
-            agent_fail_count=agent_fail_count,
-        ))
-    
+
+        log_summaries.append(
+            TaskLogSummary(
+                log_id=log.log_id,
+                started_at=log.started_at.isoformat() if log.started_at else None,
+                completed_at=log.completed_at.isoformat() if log.completed_at else None,
+                status=log.status,
+                duration_ms=duration_ms,
+                agent_success_count=agent_success_count,
+                agent_fail_count=agent_fail_count,
+            )
+        )
+
     return TaskLogListResponse(
         logs=log_summaries,
         total=total,
@@ -381,41 +394,46 @@ async def get_task_log_detail(
 ):
     """获取任务日志详情"""
     from app.db.models import ModelAgentModel
-    
-    log = db.query(SystemTaskLogModel).filter(
-        SystemTaskLogModel.log_id == log_id,
-        SystemTaskLogModel.task_id == task_id
-    ).first()
-    
+
+    log = (
+        db.query(SystemTaskLogModel)
+        .filter(SystemTaskLogModel.log_id == log_id, SystemTaskLogModel.task_id == task_id)
+        .first()
+    )
+
     if not log:
         raise HTTPException(status_code=404, detail="日志不存在")
-    
+
     duration_ms = None
     if log.started_at and log.completed_at:
         duration_ms = int((log.completed_at - log.started_at).total_seconds() * 1000)
-    
+
     agent_results = []
     if log.agent_results:
         agent_ids = [r.get("agent_id") for r in log.agent_results if r.get("agent_id")]
-        agents = db.query(ModelAgentModel).filter(
-            ModelAgentModel.agent_id.in_(agent_ids)
-        ).all() if agent_ids else []
+        agents = (
+            db.query(ModelAgentModel).filter(ModelAgentModel.agent_id.in_(agent_ids)).all()
+            if agent_ids
+            else []
+        )
         agent_name_map = {a.agent_id: a.name for a in agents}
-        
+
         for result in log.agent_results:
             agent_id = result.get("agent_id", "")
             agent_name = result.get("agent_name") or agent_name_map.get(agent_id, "未知Agent")
-            
-            agent_results.append(AgentExecutionResult(
-                agent_id=agent_id,
-                agent_name=agent_name,
-                status=result.get("status", "unknown"),
-                started_at=result.get("started_at"),
-                completed_at=result.get("completed_at"),
-                duration_ms=result.get("duration_ms"),
-                error_message=result.get("error_message"),
-            ))
-    
+
+            agent_results.append(
+                AgentExecutionResult(
+                    agent_id=agent_id,
+                    agent_name=agent_name,
+                    status=result.get("status", "unknown"),
+                    started_at=result.get("started_at"),
+                    completed_at=result.get("completed_at"),
+                    duration_ms=result.get("duration_ms"),
+                    error_message=result.get("error_message"),
+                )
+            )
+
     return TaskLogDetail(
         log_id=log.log_id,
         task_id=log.task_id or task_id,
