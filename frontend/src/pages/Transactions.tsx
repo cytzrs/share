@@ -147,6 +147,9 @@ const Transactions: React.FC = () => {
     totalPages: 0,
   });
   
+  // State for export loading
+  const [exporting, setExporting] = useState(false);
+  
   // Available page sizes
   const pageSizes = [20, 50, 100, 200, 500];
 
@@ -415,34 +418,76 @@ const Transactions: React.FC = () => {
   }, []);
 
   // Handle export
-  const handleExport = useCallback(() => {
-    if (filteredTransactions.length === 0) return;
+  const handleExport = useCallback(async () => {
+    if (exporting) return;
     
-    const headers = ['交易ID', '订单ID', '股票代码', '方向', '数量', '价格', '成交金额', '佣金', '印花税', '过户费', '总费用', '成交时间'];
-    const rows = filteredTransactions.map(tx => [
-      tx.tx_id,
-      tx.order_id,
-      tx.stock_code,
-      tx.side === 'buy' ? '买入' : '卖出',
-      tx.quantity,
-      tx.price.toFixed(2),
-      (tx.price * tx.quantity).toFixed(2),
-      (tx.fees?.commission ?? 0).toFixed(2),
-      (tx.fees?.stamp_tax ?? 0).toFixed(2),
-      (tx.fees?.transfer_fee ?? 0).toFixed(2),
-      (tx.fees?.total ?? 0).toFixed(2),
-      new Date(tx.executed_at).toLocaleString('zh-CN'),
-    ]);
-    
-    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `transactions_${filters.agentId}_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }, [filteredTransactions, filters.agentId]);
+    setExporting(true);
+    try {
+      // 构建导出参数
+      const params = new URLSearchParams();
+      
+      // 添加筛选条件
+      if (filters.stockCode) {
+        params.append('stock_code', filters.stockCode);
+      }
+      if (filters.side.length === 1) {
+        params.append('side', filters.side[0]);
+      }
+      if (filters.startDate) {
+        params.append('start_date', filters.startDate);
+      }
+      if (filters.endDate) {
+        params.append('end_date', filters.endDate);
+      }
+      
+      // 构建导出URL - portfolio API 挂载在 agents 路由下
+      // 如果没有选择特定agent，则导出所有agent的记录
+      const agentId = filters.agentId || "all";
+      const exportUrl = `${API_BASE}/agents/${agentId}/transactions/export`;
+      const urlWithParams = params.toString() ? `${exportUrl}?${params.toString()}` : exportUrl;
+      
+      // 发起请求
+      const response = await fetch(urlWithParams, {
+        method: 'GET',
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const errorMessage = errorData.detail?.message || errorData.message || `导出失败 (${response.status})`;
+        throw new Error(errorMessage);
+      }
+      
+      // 获取文件名
+      const contentDisposition = response.headers.get('Content-Disposition');
+      let filename = `交易记录_${new Date().toISOString().split('T')[0]}.xlsx`;
+      if (contentDisposition) {
+        const filenameMatch = contentDisposition.match(/filename="([^"]+)"/);
+        if (filenameMatch) {
+          filename = filenameMatch[1];
+        }
+      }
+      
+      // 创建下载链接
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      // 显示成功提示
+      console.log('导出成功');
+      
+    } catch (error) {
+      console.error('导出失败:', error);
+      alert(`导出失败: ${error instanceof Error ? error.message : '未知错误'}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [filters, exporting]);
 
   // Format helpers
   const formatCurrency = (value: number): string => {
@@ -614,18 +659,30 @@ const Transactions: React.FC = () => {
             </div>
 
             {/* Export Button */}
-            {/* <SecondaryButton
+            <SecondaryButton
               onClick={handleExport}
               className="px-4 py-2 text-sm rounded-xl"
-              disabled={filteredTransactions.length === 0}
+              disabled={exporting || filteredTransactions.length === 0}
             >
               <span className="flex items-center gap-1.5">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                导出CSV
+                {exporting ? (
+                  <>
+                    <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    导出中...
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    导出Excel
+                  </>
+                )}
               </span>
-            </SecondaryButton> */}
+            </SecondaryButton>
           </div>
         </GlassCard>
 

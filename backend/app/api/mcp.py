@@ -10,7 +10,7 @@
 """
 
 import logging
-from typing import Optional
+from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,7 @@ from app.api.schemas import (
     MCPStatusUpdate,
     MCPToolTestRequest,
     MCPToolTestResponse,
+    MCPDiscoveredTool,
     ErrorResponse,
 )
 
@@ -57,12 +58,14 @@ async def list_servers(
     server_id: Optional[int] = Query(default=None, description="按服务ID精确搜索"),
     display_name: Optional[str] = Query(default=None, description="按显示名称模糊搜索"),
     description: Optional[str] = Query(default=None, description="按描述模糊搜索"),
-    keyword: Optional[str] = Query(default=None, description="关键词搜索（搜索名称、描述、标识名）"),
+    keyword: Optional[str] = Query(
+        default=None, description="关键词搜索（搜索名称、描述、标识名）"
+    ),
     status: Optional[str] = Query(default=None, description="按状态过滤: enabled/disabled"),
     service: MCPService = Depends(get_mcp_service),
 ):
     """获取MCP服务列表
-    
+
     支持多种搜索和过滤条件:
     - server_id: 精确匹配服务ID
     - display_name: 模糊匹配显示名称
@@ -82,11 +85,11 @@ async def list_servers(
         filters["keyword"] = keyword
     if status:
         filters["status"] = status
-    
+
     servers, total = service.list_servers(filters, page, page_size)
-    
+
     total_pages = (total + page_size - 1) // page_size
-    
+
     return MCPServerListResponse(
         total=total,
         page=page,
@@ -139,7 +142,7 @@ async def create_server(
     service: MCPService = Depends(get_mcp_service),
 ):
     """创建MCP服务
-    
+
     创建一个新的MCP服务，包括连接配置和工具定义。
     - qualified_name 必须唯一
     - 自动设置 created_at 和初始化 use_count 为 0
@@ -180,7 +183,7 @@ async def update_server(
     service: MCPService = Depends(get_mcp_service),
 ):
     """更新MCP服务
-    
+
     更新MCP服务的信息，包括连接配置和工具定义。
     - use_count 和 created_at 不会被修改
     - updated_at 会自动更新
@@ -212,7 +215,7 @@ async def delete_server(
     service: MCPService = Depends(get_mcp_service),
 ):
     """删除MCP服务（软删除）
-    
+
     将MCP服务标记为已删除，保留历史数据用于审计。
     """
     try:
@@ -244,7 +247,7 @@ async def update_server_status(
     service: MCPService = Depends(get_mcp_service),
 ):
     """更新MCP服务状态
-    
+
     启用或禁用MCP服务。
     - is_enabled=true: 启用服务
     - is_enabled=false: 禁用服务
@@ -272,7 +275,7 @@ async def get_stats(
     service: MCPService = Depends(get_mcp_service),
 ):
     """获取MCP生态统计数据
-    
+
     返回:
     - total_servers: 总MCP服务数量
     - enabled_servers: 启用MCP服务数量
@@ -298,7 +301,7 @@ async def test_tool(
     service: MCPService = Depends(get_mcp_service),
 ):
     """测试MCP工具
-    
+
     执行MCP服务的指定工具并返回结果。
     - 成功执行后会增加服务的 use_count
     - 服务必须处于启用状态
@@ -321,6 +324,47 @@ async def test_tool(
                 "error_code": "MCP_TOOL_NOT_FOUND",
                 "message": str(e),
                 "details": {"server_id": server_id, "tool_name": tool_name},
+            },
+        )
+    except MCPServerDisabledError as e:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error_code": "MCP_SERVER_DISABLED",
+                "message": str(e),
+                "details": {"server_id": server_id},
+            },
+        )
+
+
+@router.post(
+    "/servers/{server_id}/discover-tools",
+    response_model=List[MCPDiscoveredTool],
+    summary="发现MCP工具",
+    description="发现MCP服务提供的工具列表",
+    responses={
+        404: {"model": ErrorResponse, "description": "服务不存在"},
+        403: {"model": ErrorResponse, "description": "服务已禁用"},
+    },
+)
+async def discover_tools(
+    server_id: int,
+    service: MCPService = Depends(get_mcp_service),
+):
+    """发现MCP工具
+
+    发现MCP服务提供的工具列表。
+    - 服务必须处于启用状态
+    """
+    try:
+        return service.discover_tools(server_id)
+    except MCPServerNotFoundError as e:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error_code": "MCP_SERVER_NOT_FOUND",
+                "message": str(e),
+                "details": {"server_id": server_id},
             },
         )
     except MCPServerDisabledError as e:

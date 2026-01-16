@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { MCPServer, MCPServerCreate, MCPServerUpdate, MCPConnectionCreate, MCPToolCreate } from '../../types';
+import { apiClient } from '../../services/api';
 
 interface MCPFormModalProps {
   isOpen: boolean;
@@ -78,6 +79,7 @@ export const MCPFormModal: React.FC<MCPFormModalProps> = ({
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState<'basic' | 'connections' | 'tools'>('basic');
+  const [discovering, setDiscovering] = useState<number[]>([]);
 
   // ESC 键关闭弹窗
   useEffect(() => {
@@ -243,6 +245,94 @@ export const MCPFormModal: React.FC<MCPFormModalProps> = ({
         i === index ? { ...conn, [field]: value } : conn
       ),
     }));
+  };
+
+  const handleDiscoverTools = async (index: number) => {
+    const connection = formData.connections[index];
+    if (!connection.command) return;
+
+    setDiscovering(prev => [...prev, index]);
+    try {
+      // 如果是编辑现有服务，调用后端API来发现工具
+      if (server && server.server_id) {
+        console.log(`Calling API: /mcp/servers/${server.server_id}/discover-tools`);
+        const response = await apiClient.post<MCPDiscoveredTool[]>(
+          `/mcp/servers/${server.server_id}/discover-tools`
+        );
+
+        console.log(`API Response - Status: Success`);
+        const discoveredTools = response.data;
+
+        // 更新工具列表
+        setFormData(prev => ({
+          ...prev,
+          tools: [...prev.tools, ...discoveredTools.map(tool => ({
+            name: tool.name,
+            description: tool.description || '',
+            input_schema: tool.input_schema || {},
+            translation: ''
+          }))]
+        }));
+
+        // 显示成功消息
+        alert(`成功发现 ${discoveredTools.length} 个工具`);
+      } else {
+        // 如果是新建服务，使用模拟数据
+        const mockTools = [
+          {
+            name: "read_file",
+            description: "读取文件内容",
+            input_schema: {
+              type: "object",
+              properties: {
+                path: {
+                  type: "string",
+                  description: "文件路径"
+                }
+              },
+              required: ["path"]
+            }
+          },
+          {
+            name: "write_file",
+            description: "写入文件内容",
+            input_schema: {
+              type: "object",
+              properties: {
+                path: {
+                  type: "string",
+                  description: "文件路径"
+                },
+                content: {
+                  type: "string",
+                  description: "文件内容"
+                }
+              },
+              required: ["path", "content"]
+            }
+          }
+        ];
+
+        // 更新工具列表
+        setFormData(prev => ({
+          ...prev,
+          tools: [...prev.tools, ...mockTools.map(tool => ({
+            name: tool.name,
+            description: tool.description || '',
+            input_schema: tool.input_schema || {},
+            translation: ''
+          }))]
+        }));
+
+        // 显示成功消息
+        alert(`成功发现 ${mockTools.length} 个工具（模拟数据）`);
+      }
+    } catch (error) {
+      console.error('Discover tools error:', error);
+      alert('工具发现失败: ' + (error instanceof Error ? error.message : '未知错误'));
+    } finally {
+      setDiscovering(prev => prev.filter(i => i !== index));
+    }
   };
 
   // Tool handlers
@@ -480,18 +570,32 @@ export const MCPFormModal: React.FC<MCPFormModalProps> = ({
                     
                     <div className="space-y-3">
                       {/* Connection Type */}
-                      <div className="flex flex-col gap-1.5">
-                        <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide">连接类型</label>
-                        <select
-                          value={conn.connection_type}
-                          onChange={(e) => updateConnection(index, 'connection_type', e.target.value)}
-                          disabled={loading || submitting}
-                          className="border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:ring-2 focus:ring-space-black/20 focus:border-gray-400 outline-none bg-white"
-                        >
-                          <option value="stdio">stdio</option>
-                          <option value="http">http</option>
-                        </select>
-                      </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-gray-600 uppercase tracking-wide">连接类型</label>
+                    <select
+                      value={conn.connection_type}
+                      onChange={(e) => updateConnection(index, 'connection_type', e.target.value)}
+                      disabled={loading || submitting}
+                      className="border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:ring-2 focus:ring-space-black/20 focus:border-gray-400 outline-none bg-white"
+                    >
+                      <option value="stdio">stdio</option>
+                      <option value="http">http</option>
+                      <option value="sse">sse</option>
+                      <option value="streamableHTTP">streamableHTTP</option>
+                    </select>
+                  </div>
+                  
+                  {/* Auto-discover tools button */}
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDiscoverTools(index)}
+                      disabled={loading || submitting || discovering.includes(index) || !conn.command}
+                      className="px-3 py-2 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {discovering.includes(index) ? '发现中...' : '自动发现工具'}
+                    </button>
+                  </div>
 
                       {/* Command */}
                       <div className="flex flex-col gap-1.5">

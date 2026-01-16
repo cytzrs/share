@@ -50,6 +50,7 @@ const PROTOCOLS = [
 ];
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_PREFIX = '/api/v1';  // 添加API前缀
 const TOKEN_KEY = 'admin_token';
 
 // 带认证的 fetch
@@ -117,7 +118,7 @@ const Settings: React.FC = () => {
   const loadProviders = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE}/llm-providers`);
+      const response = await fetch(`${API_BASE}${API_PREFIX}/llm-providers`);
       const data = await response.json();
       setProviders(data.providers || []);
     } catch (err) {
@@ -136,7 +137,7 @@ const Settings: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     try {
-      const url = editingProvider ? `${API_BASE}/llm-providers/${editingProvider.provider_id}` : `${API_BASE}/llm-providers`;
+      const url = editingProvider ? `${API_BASE}${API_PREFIX}/llm-providers/${editingProvider.provider_id}` : `${API_BASE}${API_PREFIX}/llm-providers`;
       const method = editingProvider ? 'PUT' : 'POST';
       const body: Record<string, unknown> = { name: formData.name, protocol: formData.protocol, api_url: formData.api_url };
       if (formData.api_key) body.api_key = formData.api_key;
@@ -166,7 +167,7 @@ const Settings: React.FC = () => {
   const handleDelete = async (providerId: string) => {
     if (!confirm('确定要删除这个渠道吗？')) return;
     try {
-      const response = await authFetch(`${API_BASE}/llm-providers/${providerId}`, { method: 'DELETE' });
+      const response = await authFetch(`${API_BASE}${API_PREFIX}/llm-providers/${providerId}`, { method: 'DELETE' });
       if (!response.ok && response.status !== 204) {
         const err = await response.json();
         throw new Error(err.message || err.detail?.message || '删除失败');
@@ -187,7 +188,7 @@ const Settings: React.FC = () => {
     }
     
     try {
-      const response = await authFetch(`${API_BASE}/llm-providers/${provider.provider_id}`, {
+      const response = await authFetch(`${API_BASE}${API_PREFIX}/llm-providers/${provider.provider_id}`, {
         method: 'PUT',
         body: JSON.stringify({ is_active: newStatus }),
       });
@@ -208,7 +209,7 @@ const Settings: React.FC = () => {
     setTestingId(providerId);
     setTestResult(null);
     try {
-      const response = await fetch(`${API_BASE}/llm-providers/${providerId}/test`, { method: 'POST' });
+      const response = await fetch(`${API_BASE}${API_PREFIX}/llm-providers/${providerId}/test`, { method: 'POST' });
       const result = await response.json();
       setTestResult({ id: providerId, ...result });
       if (result.success) toast.success('连接测试成功');
@@ -227,7 +228,7 @@ const Settings: React.FC = () => {
     setModelsListLoading(true);
     setModelsList([]);
     try {
-      const response = await fetch(`${API_BASE}/llm-providers/${provider.provider_id}/models`);
+      const response = await fetch(`${API_BASE}${API_PREFIX}/llm-providers/${provider.provider_id}/models`);
       if (!response.ok) {
         throw new Error('加载失败');
       }
@@ -251,7 +252,7 @@ const Settings: React.FC = () => {
   const loadLogs = async (providerId: string, page: number) => {
     setLogsLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/llm-providers/${providerId}/logs?page=${page}&page_size=20`);
+      const response = await fetch(`${API_BASE}${API_PREFIX}/llm-providers/${providerId}/logs?page=${page}&page_size=20`);
       const data: LogsResponse = await response.json();
       setLogs(data.logs);
       setLogsTotalPages(data.total_pages);

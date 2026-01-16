@@ -484,6 +484,15 @@ export interface MCPToolTestResponse {
 }
 
 /**
+ * MCP发现的工具
+ */
+export interface MCPDiscoveredTool {
+  name: string;
+  description?: string;
+  input_schema?: Record<string, unknown>;
+}
+
+/**
  * MCP服务搜索参数
  */
 export interface MCPSearchParams {

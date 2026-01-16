@@ -33,13 +33,14 @@ import type {
 
 // API Base URL - can be configured via environment variable
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_PREFIX = '/api/v1';
 
 // Token storage key
 const TOKEN_KEY = 'admin_token';
 
 // Create axios instance with default configuration
 const apiClient: AxiosInstance = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: API_BASE_URL + API_PREFIX,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',

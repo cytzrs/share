@@ -48,7 +48,7 @@ DROP TABLE IF EXISTS `mcp_connections`;
 CREATE TABLE `mcp_connections` (
   `connection_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '连接配置ID',
   `server_id` bigint(20) NOT NULL COMMENT '关联的MCP服务ID',
-  `connection_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '连接类型：stdio/http/sse',
+  `connection_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '连接类型：stdio/http/sse/streamableHTTP',
   `command` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '启动命令，如npx',
   `args` json DEFAULT NULL COMMENT '命令参数，JSON数组格式',
   `env` json DEFAULT NULL COMMENT '环境变量，JSON对象格式',

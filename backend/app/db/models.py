@@ -92,9 +92,7 @@ class PositionModel(Base):
         onupdate=func.current_timestamp(),
     )
 
-    __table_args__ = (
-        UniqueConstraint("agent_id", "stock_code", name="uk_agent_stock"),
-    )
+    __table_args__ = (UniqueConstraint("agent_id", "stock_code", name="uk_agent_stock"),)
 
     # 关系
     agent = relationship("ModelAgentModel", back_populates="positions")
@@ -252,7 +250,6 @@ class LLMRequestLogModel(Base):
     )
 
 
-
 class MarketDataModel(Base):
     """市场数据表 - 存储市场情绪、大盘概况等"""
 
@@ -302,7 +299,9 @@ class SystemTaskModel(Base):
     task_id = Column(String(36), primary_key=True)
     name = Column(String(100), nullable=False)
     cron_expression = Column(String(100), nullable=False)
-    task_type = Column(String(50), default="agent_decision")  # agent_decision, quote_sync, market_refresh
+    task_type = Column(
+        String(50), default="agent_decision"
+    )  # agent_decision, quote_sync, market_refresh
     agent_ids = Column(JSON, nullable=False)  # ["all"] 或 ["agent_id1", "agent_id2"]
     config = Column(JSON)  # 任务配置（JSON格式）
     trading_day_only = Column(Integer, default=0)  # 0=否, 1=是
@@ -329,7 +328,9 @@ class SystemTaskLogModel(Base):
     __tablename__ = "system_task_logs"
 
     log_id = Column(BigInteger, primary_key=True, autoincrement=True)
-    task_id = Column(String(36), ForeignKey("system_tasks.task_id", ondelete="SET NULL"), nullable=True)
+    task_id = Column(
+        String(36), ForeignKey("system_tasks.task_id", ondelete="SET NULL"), nullable=True
+    )
     started_at = Column(TIMESTAMP, nullable=False)
     completed_at = Column(TIMESTAMP)
     status = Column(String(20), nullable=False)  # running, success, failed, skipped
@@ -355,7 +356,9 @@ class MCPServerModel(Base):
 
     __tablename__ = "mcp_servers"
 
-    server_id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    server_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     qualified_name = Column(String(200), unique=True, nullable=False)
     display_name = Column(String(100), nullable=False)
     description = Column(Text)
@@ -405,13 +408,15 @@ class MCPConnectionModel(Base):
 
     __tablename__ = "mcp_connections"
 
-    connection_id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    connection_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     server_id = Column(
         BigInteger().with_variant(Integer, "sqlite"),
         ForeignKey("mcp_servers.server_id", ondelete="CASCADE"),
         nullable=False,
     )
-    connection_type = Column(String(20), nullable=False)  # stdio/http/sse
+    connection_type = Column(String(20), nullable=False)  # stdio/http/sse/streamableHTTP
     command = Column(String(200))
     args = Column(JSON)
     env = Column(JSON)
@@ -428,7 +433,9 @@ class MCPToolModel(Base):
 
     __tablename__ = "mcp_tools"
 
-    tool_id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    tool_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
     server_id = Column(
         BigInteger().with_variant(Integer, "sqlite"),
         ForeignKey("mcp_servers.server_id", ondelete="CASCADE"),
