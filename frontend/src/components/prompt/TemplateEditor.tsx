@@ -43,6 +43,8 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const [systemPlaceholders, setSystemPlaceholders] = useState<PlaceholderInfo[]>([]);
   const [extractedPlaceholders, setExtractedPlaceholders] = useState<string[]>([]);
   const [loadingPlaceholders, setLoadingPlaceholders] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [hoveredPlaceholder, setHoveredPlaceholder] = useState<string | null>(null);
 
   // Update state when template changes
   useEffect(() => {
@@ -170,15 +172,35 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
      return placeholder ? placeholder.category : null;
    };
 
-   // Group placeholders by category
-   const groupedPlaceholders = systemPlaceholders.reduce((acc, placeholder) => {
-     const category = placeholder.category;
-     if (!acc[category]) {
-       acc[category] = [];
-     }
-     acc[category].push(placeholder);
-     return acc;
-   }, {} as Record<string, PlaceholderInfo[]>);
+  // Filter placeholders based on search query
+  const filteredPlaceholders = systemPlaceholders.filter(placeholder => {
+    if (!searchQuery.trim()) return true;
+    const query = searchQuery.toLowerCase();
+    return (
+      placeholder.name.toLowerCase().includes(query) ||
+      placeholder.label.toLowerCase().includes(query) ||
+      placeholder.description.toLowerCase().includes(query) ||
+      placeholder.category.toLowerCase().includes(query) ||
+      placeholder.server_name?.toLowerCase().includes(query) ||
+      placeholder.tool_name?.toLowerCase().includes(query)
+    );
+  });
+
+  // Group filtered placeholders by category
+  const groupedPlaceholders = filteredPlaceholders.reduce((acc, placeholder) => {
+    const category = placeholder.category;
+    if (!acc[category]) {
+      acc[category] = [];
+    }
+    acc[category].push(placeholder);
+    return acc;
+  }, {} as Record<string, PlaceholderInfo[]>);
+
+  // Calculate placeholder usage statistics
+  const getPlaceholderUsageCount = (placeholderName: string): number => {
+    const regex = new RegExp(`\\{\\{${placeholderName}\\}\\}`, 'g');
+    return (content.match(regex) || []).length;
+  };
 
   if (!isOpen) return null;
 
@@ -224,65 +246,133 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
               )}
             </div>
 
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {Object.entries(groupedPlaceholders).map(([category, placeholders]) => (
-                <div key={category} className="border border-gray-200 dark:border-gray-600 rounded-lg">
+            {/* Search input */}
+            <div className="mb-4">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜索占位符..."
+                  className="w-full pl-8 pr-3 py-2 text-xs border border-gray-300 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white dark:bg-gray-700"
+                />
+                <svg className="absolute left-2 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                {searchQuery && (
                   <button
-                    onClick={() => setExpandedCategory(expandedCategory === category ? null : category)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-t-lg"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                   >
-                    <div className="flex items-center gap-2">
-                      <span>{category}</span>
-                      {category.startsWith('MCP服务') && (
-                        <span className="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded-full">MCP</span>
-                      )}
-                    </div>
-                    <span className="text-xs text-gray-500">({placeholders.length})</span>
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
                   </button>
-                  
-                  {expandedCategory === category && (
-                    <div className="border-t border-gray-200 dark:border-gray-600 p-2 space-y-1 max-h-64 overflow-y-auto">
-                      {placeholders.map((placeholder) => (
-                        <button
-                          key={placeholder.name}
-                          onClick={() => insertPlaceholder(placeholder.name)}
-                          className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${
-                            placeholder.is_mcp_tool
-                              ? 'text-gray-600 dark:text-gray-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-blue-200 dark:border-blue-700'
-                              : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className="font-medium text-gray-700 dark:text-gray-300">
-                              {placeholder.label}
-                            </div>
-                            {placeholder.is_mcp_tool && (
-                              <span className="text-xs px-1 py-0.5 bg-blue-100 text-blue-700 rounded">MCP</span>
-                            )}
-                          </div>
-                          <div className="font-mono text-[10px] text-gray-500 mt-0.5">
-                            {`{{${placeholder.name}}}`}
-                          </div>
-                          {placeholder.description && (
-                            <div className={`mt-0.5 ${
-                              placeholder.is_mcp_tool
-                                ? 'text-[10px] text-blue-600 dark:text-blue-400 line-clamp-3'
-                                : 'text-[10px] text-gray-400 line-clamp-2'
-                            }`}>
-                              {placeholder.description}
-                            </div>
-                          )}
-                          {placeholder.is_mcp_tool && (
-                            <div className="text-[10px] text-blue-500 dark:text-blue-400 mt-1">
-                              服务: {placeholder.server_name} • 工具: {placeholder.tool_name}
-                            </div>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                )}
+              </div>
+            </div>
+
+            {/* Placeholder count and stats */}
+            {searchQuery && (
+              <div className="mb-3 p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                <div className="text-xs text-blue-700 dark:text-blue-300">
+                  搜索 "{searchQuery}" 找到 {filteredPlaceholders.length} 个占位符
                 </div>
-              ))}
+              </div>
+            )}
+
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {Object.keys(groupedPlaceholders).length === 0 && searchQuery ? (
+                <div className="text-center py-8 text-gray-500 dark:text-gray-400">
+                  <svg className="w-8 h-8 mx-auto mb-2 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                  <p className="text-sm">未找到匹配的占位符</p>
+                  <p className="text-xs mt-1">尝试使用不同的关键词</p>
+                </div>
+              ) : (
+                Object.entries(groupedPlaceholders).map(([category, placeholders]) => (
+                  <div key={category} className="border border-gray-200 dark:border-gray-600 rounded-lg">
+                    <button
+                      onClick={() => setExpandedCategory(expandedCategory === category ? null : category)}
+                      className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-t-lg transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>{category}</span>
+                        {category.startsWith('MCP服务') && (
+                          <span className="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded-full">MCP</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-gray-500">({placeholders.length})</span>
+                        {expandedCategory === category ? (
+                          <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                          </svg>
+                        ) : (
+                          <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                          </svg>
+                        )}
+                      </div>
+                    </button>
+
+                    {expandedCategory === category && (
+                      <div className="border-t border-gray-200 dark:border-gray-600 p-2 space-y-1 max-h-64 overflow-y-auto">
+                        {placeholders.map((placeholder) => {
+                          const usageCount = getPlaceholderUsageCount(placeholder.name);
+                          return (
+                            <button
+                              key={placeholder.name}
+                              onClick={() => insertPlaceholder(placeholder.name)}
+                              onMouseEnter={() => setHoveredPlaceholder(placeholder.name)}
+                              onMouseLeave={() => setHoveredPlaceholder(null)}
+                              className={`w-full text-left px-3 py-2 text-xs rounded-lg transition-all duration-200 ${
+                                placeholder.is_mcp_tool
+                                  ? 'hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-blue-200 dark:border-blue-700 hover:shadow-sm'
+                                  : 'hover:bg-gray-100 dark:hover:bg-gray-700 hover:shadow-sm'
+                              } ${hoveredPlaceholder === placeholder.name ? 'scale-[1.02]' : ''}`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                  <div className="font-medium text-gray-700 dark:text-gray-300">
+                                    {placeholder.label}
+                                  </div>
+                                  {placeholder.is_mcp_tool && (
+                                    <span className="text-xs px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded-full">MCP</span>
+                                  )}
+                                </div>
+                                {usageCount > 0 && (
+                                  <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">
+                                    {usageCount}次
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-mono text-[10px] text-gray-500 mt-1">
+                                {`{{${placeholder.name}}}`}
+                              </div>
+                              {placeholder.description && (
+                                <div className={`mt-1 ${
+                                  placeholder.is_mcp_tool
+                                    ? 'text-[10px] text-blue-600 dark:text-blue-400 line-clamp-2'
+                                    : 'text-[10px] text-gray-400 line-clamp-2'
+                                }`}>
+                                  {placeholder.description}
+                                </div>
+                              )}
+                              {placeholder.is_mcp_tool && (
+                                <div className="text-[10px] text-blue-500 dark:text-blue-400 mt-1 font-medium">
+                                  {placeholder.server_name} • {placeholder.tool_name}
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
 
             {/* Currently Used Placeholders */}
