@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from app.services.mcp_service import MCPService, MCPServerNotFoundError, MCPToolNotFoundError
 from app.db.models import MCPServerModel, MCPToolModel
 from app.api.schemas import MCPServerResponse
+from app.core.cache import cache_service
 
 logger = logging.getLogger(__name__)
 
@@ -672,26 +673,72 @@ class MCPAgentIntegration:
                     f"Agent {agent_id} 调用MCP工具: {tool_info['tool']} - {tool_info['description']}"
                 )
 
-                # 模拟获取数据（实际应该调用真正的MCP API）
-                tool_result = await self._call_single_tushare_tool(
-                    tushare_server, tool_info["tool"], placeholder_name, context_data
-                )
+                # 【策略变更】优先从MCP API获取
+                try:
+                    # 首先尝试调用真正的MCP API
+                    tool_result = await self._call_single_tushare_tool(
+                        tushare_server, tool_info["tool"], placeholder_name, context_data
+                    )
 
-                if tool_result.get("success"):
-                    mcp_data[placeholder_name] = tool_result.get("data")
-                    successful_calls += 1
-                    logger.info(
-                        f"Agent {agent_id} 成功获取 {placeholder_name} 数据: {str(tool_result.get('data', {}))[:200]}..."
-                    )
-                else:
+                    if tool_result.get("success"):
+                        data = tool_result.get("data")
+                        mcp_data[placeholder_name] = data
+                        successful_calls += 1
+
+                        # 【将成功获取的数据存储到Redis缓存】
+                        if data:  # 确保数据不为None
+                            try:
+                                cache_service.set_mcp_data(agent_id, placeholder_name, data)
+                                logger.info(
+                                    f"Agent {agent_id} {placeholder_name} 数据已存储到Redis缓存"
+                                )
+                            except Exception as cache_error:
+                                logger.warning(f"Agent {agent_id} Redis缓存存储失败: {cache_error}")
+
+                        logger.info(f"Agent {agent_id} 成功从MCP API获取 {placeholder_name} 数据")
+                    else:
+                        failed_calls += 1
+                        logger.warning(
+                            f"Agent {agent_id} MCP API调用失败: {tool_result.get('error', '未知错误')}"
+                        )
+
+                        # 【MCP失败时，尝试从Redis获取回退数据】
+                        logger.info(f"Agent {agent_id} MCP API失败，尝试从Redis缓存回退...")
+                        fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                        if fallback_data:
+                            logger.info(
+                                f"Agent {agent_id} 从Redis缓存成功获取 {placeholder_name} 回退数据"
+                            )
+                            mcp_data[placeholder_name] = fallback_data
+                            successful_calls += 1
+                            failed_calls -= 1  # 回退成功，失败计数减1
+                        else:
+                            logger.warning(
+                                f"Agent {agent_id} Redis缓存中也没有 {placeholder_name} 数据"
+                            )
+
+                except Exception as mcp_error:
                     failed_calls += 1
-                    logger.warning(
-                        f"Agent {agent_id} 获取 {placeholder_name} 数据失败: {tool_result.get('error', '未知错误')}"
-                    )
+                    logger.error(f"Agent {agent_id} MCP API调用异常: {mcp_error}")
+
+                    # 【异常时尝试Redis回退】
+                    logger.info(f"Agent {agent_id} MCP API异常，尝试从Redis缓存回退...")
+                    fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                    if fallback_data:
+                        logger.info(
+                            f"Agent {agent_id} 从Redis缓存成功获取 {placeholder_name} 回退数据"
+                        )
+                        mcp_data[placeholder_name] = fallback_data
+                        successful_calls += 1
+                        failed_calls -= 1
+                    else:
+                        logger.warning(
+                            f"Agent {agent_id} Redis缓存中也没有 {placeholder_name} 数据"
+                        )
 
             except Exception as e:
                 failed_calls += 1
-                logger.error(f"Agent {agent_id} 调用MCP工具 {tool_info['tool']} 异常: {e}")
+                logger.error(f"Agent {agent_id} 处理占位符 {placeholder_name} 异常: {e}")
 
         # 记录获取的所有数据到日志
         for placeholder_name, data in mcp_data.items():
