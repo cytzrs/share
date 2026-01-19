@@ -304,6 +304,19 @@ class CacheService:
         ttl = CacheTTL.MCP_TOOLS
         return self.set_json(key, tools, ttl)
 
+    # ============ 全局MCP缓存方法（所有Agent共享） ============
+
+    def get_mcp_global_data(self, placeholder: str) -> Optional[Any]:
+        """获取全局MCP数据缓存（所有Agent共享）"""
+        key = f"{CacheKeys.MCP_DATA}{placeholder}"  # 没有agent_id前缀
+        return self.get_json(key)
+
+    def set_mcp_global_data(self, placeholder: str, data: Any) -> bool:
+        """设置全局MCP数据缓存（所有Agent共享）"""
+        key = f"{CacheKeys.MCP_DATA}{placeholder}"  # 没有agent_id前缀
+        ttl = CacheTTL.MCP_DATA  # 使用相同的TTL策略
+        return self.set_json(key, data, ttl)
+
     def clear_agent_mcp_cache(self, agent_id: str) -> bool:
         """清理指定Agent的MCP缓存"""
         pattern = f"{CacheKeys.MCP_DATA}{agent_id}:*"
@@ -313,6 +326,23 @@ class CacheService:
             return True
         except Exception as e:
             logger.error(f"清理Agent {agent_id} 的MCP缓存失败: {e}")
+            return False
+
+    def clear_global_mcp_cache(self) -> bool:
+        """清理全局MCP缓存（所有Agent共享）"""
+        pattern = f"{CacheKeys.MCP_DATA}*"  # 只匹配没有agent_id前缀的全局缓存
+        try:
+            # 获取所有全局MCP缓存键
+            all_global_keys = self.redis.keys(pattern)
+            # 只删除全局缓存键（不包含冒号分隔的agent_id部分）
+            global_keys_to_delete = [key for key in all_global_keys if key.count(":") == 1]
+            deleted_count = 0
+            if global_keys_to_delete:
+                deleted_count = self.redis.delete(*global_keys_to_delete)
+            logger.info(f"清理全局MCP缓存，删除 {deleted_count} 个键")
+            return True
+        except Exception as e:
+            logger.error(f"清理全局MCP缓存失败: {e}")
             return False
 
 

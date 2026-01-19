@@ -445,6 +445,10 @@ class MCPToolModel(Base):
     description = Column(Text)
     input_schema = Column(JSON)
     translation = Column(String(500))
+
+    # 占位符映射字段
+    placeholder_mappings = Column(JSON, nullable=True)
+
     created_at = Column(TIMESTAMP, server_default=func.current_timestamp())
 
     __table_args__ = (

@@ -427,25 +427,100 @@ class MCPAgentIntegration:
         placeholder_name: str,
         context_data: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """构建工具参数"""
+        """构建工具参数 - 按照tushare_mcp.md文档修正参数格式"""
         base_args = {}
 
         # 根据占位符类型设置参数
         if placeholder_name == "market_overview":
-            base_args = {"ts_code": "000001.SH"}  # 上证指数
+            # get_index_daily 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",  # 上证指数
+                "start_date": "20250101",  # 默认获取最近数据
+                "end_date": "20250116",  # 当前日期
+            }
         elif placeholder_name == "hot_stocks":
-            base_args = {"limit": 20}
+            # get_stock_basic_info 获取股票基础信息
+            base_args = {
+                "exchange": "SSE,SZSE",  # 两大交易所
+                "list_status": "L",  # 只获取上市股票
+                # 注意：不使用limit参数，因为该API不支持
+            }
         elif placeholder_name == "positions_quotes":
-            # 如果有持仓数据，获取持仓股票代码
+            # get_daily_data 需要 ts_code (必需)
             if context_data and context_data.get("positions"):
                 stock_codes = [p["stock_code"] for p in context_data["positions"][:5]]  # 最多5只
-                base_args = {"ts_code": ",".join(stock_codes)}
+                base_args = {
+                    "ts_code": ",".join(stock_codes),
+                    "start_date": "20250101",
+                    "end_date": "20250116",
+                }
             else:
-                base_args = {"ts_code": "000001.SH"}
+                base_args = {
+                    "ts_code": "000001.SH,600036.SH",  # 默认股票
+                    "start_date": "20250101",
+                    "end_date": "20250116",
+                }
         elif placeholder_name == "financial_data":
-            base_args = {"ts_code": "000001.SH"}
+            # get_income_statement 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",  # 最近季度
+                "report_type": "1",  # 合并报表
+            }
         elif placeholder_name == "tech_indicators":
-            base_args = {"ts_code": "000001.SH"}
+            # get_daily_basic 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "start_date": "20250101",
+                "end_date": "20250116",
+            }
+        elif placeholder_name == "financial_indicator":
+            # get_financial_indicators 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+            }
+        elif placeholder_name == "profit_data":
+            # get_income_statement 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "balance_data":
+            # get_balance_sheet 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "cashflow_data":
+            # get_cash_flow 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "north_fund":
+            # get_hs_const 需要 ts_code 或 hs_code
+            base_args = {
+                "hs_code": "SH000001",  # 沪股通标的
+            }
+        elif placeholder_name == "news_sentiment":
+            # get_news 需要 ts_code (必需) 和日期范围
+            base_args = {
+                "ts_code": "000001.SH",
+                "start_date": "20250101",
+                "end_date": "20250116",
+                "limit": 20,
+            }
+        else:
+            # 默认参数
+            base_args = {
+                "ts_code": "000001.SH",
+                "start_date": "20250101",
+                "end_date": "20250116",
+            }
 
         return base_args
 

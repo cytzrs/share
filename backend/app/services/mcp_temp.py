@@ -16,8 +16,24 @@ from app.services.mcp_service import MCPService, MCPServerNotFoundError, MCPTool
 from app.db.models import MCPServerModel, MCPToolModel
 from app.api.schemas import MCPServerResponse
 from app.core.cache import cache_service
+from app.db.mcp_repository import MCPRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _get_cache_strategy(placeholder_name: str) -> str:
+    """确定缓存策略 - 所有MCP数据都使用全局共享缓存
+
+    Args:
+        placeholder_name: 占位符名称
+
+    Returns:
+        "global" 表示使用全局共享缓存
+        所有Agent都可以共享从MCP获取的数据
+    """
+    # ✅ 所有MCP数据都使用全局共享缓存
+    # 确保所有Agent可以共用从MCP获取的数据
+    return "global"
 
 
 class MCPIntegrationError(Exception):
@@ -575,6 +591,59 @@ class MCPAgentIntegration:
         self._cache_timestamp = None
         logger.info("MCP服务器缓存已清除")
 
+    async def get_placeholder_mappings_from_db(self, db: Session) -> Dict[str, Dict[str, Any]]:
+        """从数据库获取占位符到MCP工具的映射关系
+
+        Args:
+            db: 数据库会话
+
+        Returns:
+            占位符到MCP工具的映射字典
+        """
+        mappings = {}
+
+        try:
+            # 从缓存中获取占位符映射
+            cache_key = "mcp:placeholder_mappings"
+            cached_mappings = cache_service.get_json(cache_key)
+
+            if cached_mappings:
+                logger.debug("使用缓存的占位符映射")
+                return cached_mappings
+
+            # 从数据库获取映射关系
+            mcp_repo = MCPRepository(db)
+            mappings_list = mcp_repo.get_all_placeholder_mappings()
+
+            for mapping in mappings_list:
+                placeholder_name = mapping["placeholder_name"]
+                mapping_info = mapping["mapping_info"]
+
+                # 将映射信息转换为需要的格式
+                mappings[placeholder_name] = {
+                    "tool": mapping_info.get("tool", mapping["tool_name"]),
+                    "description": mapping_info.get("description", mapping.get("description", "")),
+                    "tool_id": mapping["tool_id"],
+                    "server_id": mapping["server_id"],
+                    "server_display_name": mapping["server_display_name"],
+                }
+
+            # 缓存映射关系（1小时）
+            if mappings:
+                cache_service.set_json(cache_key, mappings, ttl=3600)
+                logger.info(f"从数据库加载了 {len(mappings)} 个占位符映射关系")
+            else:
+                # 如果数据库中没有任何占位符映射配置，记录警告信息
+                logger.warning("数据库中没有配置任何占位符映射关系，请通过数据库配置占位符映射")
+
+            return mappings
+
+        except Exception as e:
+            logger.error(f"从数据库获取占位符映射失败: {e}")
+            logger.warning("占位符映射完全依赖数据库动态获取，请检查数据库连接和配置")
+            # 返回空映射，不使用硬编码回退
+            return {}
+
     async def call_smart_mcp_for_placeholders(
         self,
         agent_id: str,
@@ -594,21 +663,9 @@ class MCPAgentIntegration:
         """
         logger.info(f"Agent {agent_id} 开始智能MCP数据获取，占位符: {placeholders}")
 
-        # 占位符到MCP工具的映射
-        placeholder_mappings = {
-            "market_overview": {"tool": "get_index_daily", "description": "大盘指数数据"},
-            "hot_stocks": {"tool": "get_daily_basic", "description": "热门股票数据"},
-            "positions_quotes": {"tool": "get_daily_data", "description": "持仓股票行情"},
-            "history_quotes": {"tool": "get_daily_data", "description": "历史行情数据"},
-            "tech_indicators": {"tool": "get_daily_basic", "description": "技术指标数据"},
-            "financial_data": {"tool": "get_income_statement", "description": "财务数据"},
-            "financial_indicator": {"tool": "get_financial_indicators", "description": "财务指标"},
-            "profit_data": {"tool": "get_income_statement", "description": "利润数据"},
-            "balance_data": {"tool": "get_balance_sheet", "description": "资产负债数据"},
-            "cashflow_data": {"tool": "get_cash_flow", "description": "现金流数据"},
-            "north_fund": {"tool": "get_hs_const", "description": "北向资金数据"},
-            "news_sentiment": {"tool": "get_news", "description": "新闻情绪数据"},
-        }
+        # 从数据库获取占位符到MCP工具的映射关系
+        # 使用已存在的db会话
+        placeholder_mappings = await self.get_placeholder_mappings_from_db(self.db)
 
         # 分析需要的占位符
         needed_data = {}
@@ -623,11 +680,13 @@ class MCPAgentIntegration:
 
         if not needed_data:
             logger.info(f"Agent {agent_id} 没有需要通过MCP获取的占位符")
+            logger.info(f"当前数据库中配置的占位符映射: {list(placeholder_mappings.keys())}")
             return {
                 "success": True,
                 "data": {},
                 "summary": "没有需要MCP数据的占位符",
                 "processed_placeholders": [],
+                "available_mappings": list(placeholder_mappings.keys()),
             }
 
         # 获取启用的MCP服务器
@@ -688,10 +747,20 @@ class MCPAgentIntegration:
                         # 【将成功获取的数据存储到Redis缓存】
                         if data:  # 确保数据不为None
                             try:
-                                cache_service.set_mcp_data(agent_id, placeholder_name, data)
-                                logger.info(
-                                    f"Agent {agent_id} {placeholder_name} 数据已存储到Redis缓存"
-                                )
+                                # 根据占位符类型决定缓存策略
+                                cache_strategy = _get_cache_strategy(placeholder_name)
+                                if cache_strategy == "global":
+                                    # 全局共享缓存（所有Agent共用）
+                                    cache_service.set_mcp_global_data(placeholder_name, data)
+                                    logger.info(
+                                        f"Agent {agent_id} {placeholder_name} 数据已存储到全局缓存（所有Agent共享）"
+                                    )
+                                else:
+                                    # Agent特定缓存
+                                    cache_service.set_mcp_data(agent_id, placeholder_name, data)
+                                    logger.info(
+                                        f"Agent {agent_id} {placeholder_name} 数据已存储到Agent特定缓存"
+                                    )
                             except Exception as cache_error:
                                 logger.warning(f"Agent {agent_id} Redis缓存存储失败: {cache_error}")
 
@@ -704,7 +773,17 @@ class MCPAgentIntegration:
 
                         # 【MCP失败时，尝试从Redis获取回退数据】
                         logger.info(f"Agent {agent_id} MCP API失败，尝试从Redis缓存回退...")
-                        fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                        cache_strategy = _get_cache_strategy(placeholder_name)
+                        if cache_strategy == "global":
+                            fallback_data = cache_service.get_mcp_global_data(placeholder_name)
+                            logger.info(
+                                f"Agent {agent_id} 从全局缓存获取 {placeholder_name} 回退数据"
+                            )
+                        else:
+                            fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                            logger.info(
+                                f"Agent {agent_id} 从Agent特定缓存获取 {placeholder_name} 回退数据"
+                            )
                         if fallback_data:
                             logger.info(
                                 f"Agent {agent_id} 从Redis缓存成功获取 {placeholder_name} 回退数据"
@@ -723,7 +802,15 @@ class MCPAgentIntegration:
 
                     # 【异常时尝试Redis回退】
                     logger.info(f"Agent {agent_id} MCP API异常，尝试从Redis缓存回退...")
-                    fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                    cache_strategy = _get_cache_strategy(placeholder_name)
+                    if cache_strategy == "global":
+                        fallback_data = cache_service.get_mcp_global_data(placeholder_name)
+                        logger.info(f"Agent {agent_id} 从全局缓存获取 {placeholder_name} 回退数据")
+                    else:
+                        fallback_data = cache_service.get_mcp_data(agent_id, placeholder_name)
+                        logger.info(
+                            f"Agent {agent_id} 从Agent特定缓存获取 {placeholder_name} 回退数据"
+                        )
                     if fallback_data:
                         logger.info(
                             f"Agent {agent_id} 从Redis缓存成功获取 {placeholder_name} 回退数据"
@@ -924,25 +1011,109 @@ class MCPAgentIntegration:
         placeholder_name: str,
         context_data: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """构建工具参数"""
+        """构建工具参数 - 修复日期和数据源问题"""
+
         base_args = {}
+
+        # 计算合理的日期范围 - 使用最近有数据的交易日
+        # 当前时间是2026年1月16日，需要往回找交易日
+        base_date = datetime(2026, 1, 16)  # 当前日期
+        end_date = base_date.strftime("%Y%m%d")
+
+        # 往前推3个交易日获取数据
+        trade_start_date = (base_date - timedelta(days=10)).strftime("%Y%m%d")
 
         # 根据占位符类型设置参数
         if placeholder_name == "market_overview":
-            base_args = {"ts_code": "000001.SH"}  # 上证指数
+            # get_index_daily 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",  # 上证指数
+                "start_date": trade_start_date,  # 动态计算的开始日期
+                "end_date": end_date,
+            }
         elif placeholder_name == "hot_stocks":
-            base_args = {"limit": 20}
+            # get_stock_basic_info 获取股票基础信息
+            base_args = {
+                "exchange": "SSE,SZSE",  # 两大交易所
+                "list_status": "L",  # 只获取上市股票
+                # 注意：不使用limit参数，因为该API不支持
+            }
         elif placeholder_name == "positions_quotes":
-            # 如果有持仓数据，获取持仓股票代码
+            # get_daily_data 需要 ts_code (必需)
             if context_data and context_data.get("positions"):
                 stock_codes = [p["stock_code"] for p in context_data["positions"][:5]]  # 最多5只
-                base_args = {"ts_code": ",".join(stock_codes)}
+                base_args = {
+                    "ts_code": ",".join(stock_codes),
+                    "start_date": trade_start_date,
+                    "end_date": end_date,
+                }
             else:
-                base_args = {"ts_code": "000001.SH"}
+                base_args = {
+                    "ts_code": "000001.SH,600036.SH,600519.SH",  # 默认热门股票
+                    "start_date": trade_start_date,
+                    "end_date": end_date,
+                }
         elif placeholder_name == "financial_data":
-            base_args = {"ts_code": "000001.SH"}
+            # get_income_statement 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",  # 最近季度
+                "report_type": "1",  # 合并报表
+            }
         elif placeholder_name == "tech_indicators":
-            base_args = {"ts_code": "000001.SH"}
+            # get_daily_basic 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH,600036.SH,600519.SH",  # 使用热门股票
+                "start_date": trade_start_date,
+                "end_date": end_date,
+            }
+        elif placeholder_name == "financial_indicator":
+            # get_financial_indicators 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+            }
+        elif placeholder_name == "profit_data":
+            # get_income_statement 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "balance_data":
+            # get_balance_sheet 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "cashflow_data":
+            # get_cash_flow 需要 ts_code (必需)
+            base_args = {
+                "ts_code": "000001.SH",
+                "period": "20240630",
+                "report_type": "1",
+            }
+        elif placeholder_name == "north_fund":
+            # get_hs_const 需要 ts_code 或 hs_code
+            base_args = {
+                "ts_code": "000001.SH,000002.SH,600036.SH",  # 常用股票代码
+            }
+        elif placeholder_name == "news_sentiment":
+            # get_news 需要 ts_code (必需) 和日期范围
+            base_args = {
+                "ts_code": "000001.SH,600036.SH,600519.SH",  # 热门股票
+                "start_date": trade_start_date,
+                "end_date": end_date,
+                "limit": 20,
+            }
+        else:
+            # 默认参数
+            base_args = {
+                "ts_code": "000001.SH",
+                "start_date": trade_start_date,
+                "end_date": end_date,
+            }
 
         return base_args
 

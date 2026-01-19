@@ -480,6 +480,9 @@ class MCPToolCreate(BaseModel):
     description: Optional[str] = Field(default=None, description="工具描述")
     input_schema: Optional[Dict[str, Any]] = Field(default=None, description="输入参数Schema")
     translation: Optional[str] = Field(default=None, max_length=500, description="中文翻译")
+    placeholder_mappings: Optional[Dict[str, Any]] = Field(
+        default=None, description="占位符到工具的映射关系"
+    )
 
 
 class MCPToolResponse(BaseModel):
@@ -492,6 +495,9 @@ class MCPToolResponse(BaseModel):
     description: Optional[str] = Field(default=None, description="工具描述")
     input_schema: Optional[Dict[str, Any]] = Field(default=None, description="输入参数Schema")
     translation: Optional[str] = Field(default=None, description="中文翻译")
+    placeholder_mappings: Optional[Dict[str, Any]] = Field(
+        default=None, description="占位符到工具的映射关系"
+    )
 
 
 class MCPServerCreate(BaseModel):
